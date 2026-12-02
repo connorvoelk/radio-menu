@@ -40,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var eventMonitor: Any?
     private var dwell: DispatchWorkItem?
     private var pressedAt = Date.distantPast
+    /// Whether Spotify was the app in front when the strip opened (then it's fine for it to be).
+    private var spotifyWasFront = false
+    /// Lets the pre-tuned stations go a little after the strip closes (reopening keeps them).
+    private var coolDown: DispatchWorkItem?
 
     // Trackpad gesture state.
     private var scrollX: CGFloat = 0
@@ -48,16 +52,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tabSwitchedThisSwipe = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.applicationIconImage = AppIcon.image(size: 512)
         buildMainMenu()
         buildPanel()
         buildStatusItem()
         applyConfig()
+        player.spotifyAccount = library.spotifyAccount
+        player.artwork = { [weak self] ch in self?.library.artwork[ch.id] }
+        player.onNextStation = { [weak self] in self?.flipStation(1) }
+        player.onPreviousStation = { [weak self] in self?.flipStation(-1) }
+        watchForFocusThieves()
 
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--tune"), i + 1 < args.count, let n = Int(args[i + 1]) {
             player.muted = args.contains("--mute")
             if let radio = library.sources.first(where: { $0.id == "radio" }), !radio.channels.isEmpty {
-                player.play(radio.channels[StripModel.wrap(n, radio.channels.count)])
+                let channel = radio.channels[StripModel.wrap(n, radio.channels.count)]
+                if args.contains("--warm") { // test what opening the strip does: connect first, pick later
+                    player.prewarm(radio.channels)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.player.play(channel) }
+                } else {
+                    player.play(channel)
+                }
             }
             if let j = args.firstIndex(of: "--quit-after"), j + 1 < args.count, let s = Double(args[j + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + s) { NSApp.terminate(nil) }
@@ -104,7 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeView(topInset: CGFloat) -> StripView {
         StripView(model: model, library: library, player: player, topInset: topInset,
-                  previousKey: keys.previousLabel, nextKey: keys.nextLabel, shuffleKey: keys.shuffleLabel,
+                  previousKey: keys.previousLabel, nextKey: keys.nextLabel, toggleKey: keys.toggleLabel,
+                  shuffleKey: keys.shuffleLabel,
                   onTapTile: { [weak self] v in self?.tapTile(v) },
                   onTapOutside: { [weak self] in self?.hide() })
     }
@@ -168,10 +185,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(off)
         menu.addItem(.separator())
         if library.spotifyAccount.isConnected {
+            if !library.spotifyAccount.canControlPlayback {
+                menu.addItem(item("Reconnect Spotify to Play in the Background…", #selector(connectSpotify)))
+            }
             menu.addItem(item("Disconnect Spotify", #selector(disconnectSpotify)))
         } else {
             menu.addItem(item("Connect Spotify…", #selector(connectSpotify)))
         }
+        menu.addItem(item("Change Hotkey (\(keys.hotKeyLabel))…", #selector(changeHotkey)))
         menu.addItem(item("Edit Settings…", #selector(editSettings)))
         menu.addItem(item("Reload Settings", #selector(reloadSettings)))
         menu.addItem(.separator())
@@ -188,6 +209,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func turnOffFromMenu() { player.turnOff() }
     @objc private func editSettings() { NSWorkspace.shared.open(Config.url) }
     @objc private func reloadSettings() { applyConfig() }
+
+    // MARK: Hotkey recorder
+
+    /// Records a new hotkey: press it while the dialog is up, then Save.
+    @objc private func changeHotkey() {
+        hide()
+        hotKey = nil // so pressing the current shortcut doesn't open the strip
+        let alert = NSAlert()
+        alert.messageText = "Change Hotkey"
+        alert.informativeText = """
+        Press the shortcut you'll hold to open Radio Menu, then click Save.
+
+        Use a key with ⌃, ⌥, ⇧ or ⌘ (like ⌃⌥R), or a function key on its own (like F5).
+        """
+        let shown = NSTextField(labelWithString: keys.hotKeyLabel)
+        shown.font = .systemFont(ofSize: 30, weight: .semibold)
+        shown.alignment = .center
+        shown.frame = NSRect(x: 0, y: 0, width: 260, height: 42)
+        alert.accessoryView = shown
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        var recorded: String?
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let mods = event.modifierFlags.intersection([.control, .option, .shift, .command])
+            if mods.isEmpty && event.keyCode == UInt16(kVK_Escape) { return event } // Esc cancels
+            guard let name = KeyBindings.name(for: Int(event.keyCode)) else { NSSound.beep(); return nil }
+            let functionKey = name.hasPrefix("f") && Int(name.dropFirst()) != nil
+            guard !mods.isEmpty || functionKey else {
+                NSSound.beep() // a plain letter would stop you typing it anywhere else
+                shown.stringValue = "Add ⌃ ⌥ ⇧ or ⌘"
+                return nil
+            }
+            var parts: [String] = []
+            if mods.contains(.control) { parts.append("ctrl") }
+            if mods.contains(.option) { parts.append("option") }
+            if mods.contains(.shift) { parts.append("shift") }
+            if mods.contains(.command) { parts.append("cmd") }
+            let spec = (parts + [name]).joined(separator: "+")
+            recorded = spec
+            shown.stringValue = KeyBindings.parseHotkey(spec)?.2 ?? spec
+            return nil
+        }
+        NSApp.activate()
+        let response = alert.runModal()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if response == .alertFirstButtonReturn, let spec = recorded {
+            do {
+                try Config.set("hotkey", to: spec)
+            } catch {
+                showAlert("Couldn't save the hotkey", error.localizedDescription)
+            }
+        }
+        applyConfig()
+        if hotKey?.isRegistered == false {
+            showAlert("\(keys.hotKeyLabel) is already taken",
+                      "macOS or another app uses that shortcut. Choose Change Hotkey… in the menu bar to pick another.")
+        }
+    }
 
     // MARK: Spotify sign-in
 
@@ -312,6 +391,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         model.sticky = sticky
+        spotifyWasFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.spotify.client"
+        coolDown?.cancel()
+        player.prewarm(library.sources.first { $0.id == "radio" }?.channels ?? [])
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -329,6 +411,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dwell?.cancel()
         rememberPosition()
         model.isVisible = false
+        let cool = DispatchWorkItem { [weak self] in self?.player.prewarm([]) }
+        coolDown = cool
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: cool)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.2
             panel.animator().alphaValue = 0
@@ -425,16 +510,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 step(-1)
             } else if keys.next.contains(code) {
                 step(1)
+            } else if keys.previousTab.contains(code) {
+                switchSource(-1)
+            } else if keys.nextTab.contains(code) {
+                switchSource(1)
+            } else if keys.toggle.contains(code) {
+                toggleSelected()
             } else if keys.shuffle.contains(code) {
                 player.toggleShuffle()
-            } else {
-                switch Int(code) {
-                case kVK_UpArrow: switchSource(-1)
-                case kVK_DownArrow: switchSource(1)
-                case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space: toggleSelected()
-                case kVK_Escape: hide()
-                default: break
-                }
+            } else if keys.close.contains(code) {
+                hide()
             }
             return nil
         case .scrollWheel:
@@ -443,6 +528,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default:
             return event
         }
+    }
+
+    // MARK: Focus
+
+    /// Telling Spotify to play can bring its window forward, which takes the keyboard away
+    /// from the strip. When that happens, hide Spotify again and hand the keys back.
+    private func watchForFocusThieves() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            else { return }
+            if app.bundleIdentifier == "com.spotify.client", !self.spotifyWasFront,
+               self.model.isVisible || self.player.spotifyBusy {
+                log("spotify came forward; hiding it")
+                app.hide()
+            }
+            if self.model.isVisible { self.reclaimKeys() }
+        }
+    }
+
+    /// Makes the strip take the keyboard again (a few times, as apps settle after switching).
+    private func reclaimKeys() {
+        for delay in [0.0, 0.15, 0.4] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.model.isVisible else { return }
+                self.panel.orderFrontRegardless()
+                self.panel.makeKey()
+            }
+        }
+    }
+
+    /// The ⏭ / ⏮ media keys: the next or previous station in the playing station's tab.
+    private func flipStation(_ delta: Int) {
+        guard let cur = player.current,
+              let s = library.sources.firstIndex(where: { $0.channels.contains(cur) }),
+              let i = library.sources[s].channels.firstIndex(of: cur) else { return }
+        let channels = library.sources[s].channels
+        player.play(channels[StripModel.wrap(i + delta, channels.count)])
+        if model.isVisible, s == model.sourceIndex { model.position += delta }
     }
 
     /// Two-finger swipe left/right moves through tiles (like a carousel); up/down changes tab.

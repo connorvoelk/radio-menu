@@ -110,12 +110,28 @@ enum Spotify {
         return Info(title: title, image: image)
     }
 
-    /// Plays a playlist (or album / artist) in the Spotify app, keeping its window out of the way.
-    /// With `shuffle`, Spotify's shuffle is turned on and playback starts on a random song.
-    static func play(_ uri: String, shuffle: Bool) async {
+    /// Plays a playlist (or album / artist) on this Mac's Spotify app without showing it.
+    /// When signed in, this goes through Spotify Connect, which never brings Spotify's window
+    /// forward. Otherwise it scripts the Spotify app (which does pop up) and hides it again.
+    /// With `shuffle`, playback starts on a random song and carries on shuffled.
+    static func play(_ uri: String, shuffle: Bool, account: SpotifyAccount?) async {
         guard isInstalled else { return }
-        let (wasRunning, wasFront) = await MainActor.run { (runningApp != nil, runningApp?.isActive == true) }
+        let wasRunning = await MainActor.run { runningApp != nil }
         if !wasRunning { await launchInBackground() }
+
+        if let account, account.canControlPlayback {
+            let count = shuffle ? await SongCounts.shared.count(for: uri) : nil
+            let offset = count.flatMap { $0 > 0 ? Int.random(in: 0..<$0) : nil }
+            do {
+                try await account.play(uri, shuffle: shuffle, offset: offset, waitForDevice: !wasRunning)
+                if !wasRunning { await keepInBackground(hideAnyway: true) }
+                return
+            } catch {
+                log("spotify: couldn't start through Spotify Connect (\(error.localizedDescription)); scripting the app instead")
+            }
+        }
+
+        let wasFront = await MainActor.run { runningApp?.isActive == true }
         let id = AppleScript.safe(uri)
         // Spotify always starts a playlist from its first song, even with shuffle on, so for a
         // random start: start it paused, skip once (shuffle picks the next song at random), play.
@@ -171,5 +187,33 @@ enum Spotify {
     static func pause() async {
         guard isInstalled else { return }
         _ = await AppleScript.run("if application \"Spotify\" is running then tell application \"Spotify\" to pause")
+    }
+
+    static func playPause() async {
+        guard isInstalled else { return }
+        _ = await AppleScript.run("if application \"Spotify\" is running then tell application \"Spotify\" to playpause")
+    }
+}
+
+/// How many songs a playlist or album has, for starting shuffle on a random one.
+/// Your own playlists' counts come from the Web API; others from the public Spotify page.
+actor SongCounts {
+    static let shared = SongCounts()
+    private var counts: [String: Int] = [:]
+
+    func remember(_ count: Int, for uri: String) { counts[uri] = count }
+
+    func count(for uri: String) async -> Int? {
+        if let known = counts[uri] { return known }
+        let p = uri.components(separatedBy: ":")
+        guard p.count == 3, let url = URL(string: "https://open.spotify.com/\(p[1])/\(p[2])") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 4)
+        request.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let html = String(data: data, encoding: .utf8),
+              let r = html.range(of: #"music:song_count" content="\d+""#, options: .regularExpression),
+              let n = Int(html[r].filter(\.isNumber)) else { return nil }
+        counts[uri] = n
+        return n
     }
 }

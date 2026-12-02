@@ -49,6 +49,12 @@ final class SourceLibrary: ObservableObject {
         if sources.isEmpty {
             sources = [Source(id: "radio", title: "RADIO", channels: LiveStations.channels(from: config.stations))]
         }
+        if sources.contains(where: { $0.id == "radio" }) {
+            let stations = config.stations
+            Task { @MainActor in
+                for (id, logo) in await LiveStations.logos(for: stations) { self.artwork[id] = logo }
+            }
+        }
         // Covers and titles for Spotify links are public lookups, so fetch them up front.
         if let leonida = sources.first(where: { $0.id == "leonida" }) { loadCovers(leonida.channels, rename: false) }
         if sources.contains(where: { $0.id == "spotify" }) && Spotify.isInstalled {
@@ -78,6 +84,7 @@ final class SourceLibrary: ObservableObject {
             do {
                 let lists = try await self.spotifyAccount.playlists()
                 log("spotify: \(lists.count) playlists in your library")
+                for p in lists { if let n = p.total { await SongCounts.shared.remember(n, for: "spotify:playlist:\(p.id)") } }
                 self.spotifyMine = lists.map { p in
                     let uri = "spotify:playlist:\(p.id)"
                     let detail = p.total.map { "Playlist · \($0) songs" } ?? p.owner.map { "Playlist · \($0)" } ?? "Playlist"

@@ -1,24 +1,26 @@
 import AppKit
 import CryptoKit
 import Network
+import SystemConfiguration
 
-/// Signs in to the Spotify Web API so the Spotify tab can list your own playlists.
+/// Signs in to the Spotify Web API, to list your playlists and to start playback on this
+/// Mac's Spotify app through Spotify Connect (which never brings Spotify's window forward).
 ///
 /// Authorization Code with PKCE, so there's no client secret to keep: the browser
-/// sends the code back to a one-shot server on 127.0.0.1. Only reading playlists
-/// uses the Web API; playback still goes through the Spotify app.
+/// sends the code back to a one-shot server on 127.0.0.1.
 ///
 /// State is only touched on the main thread (sync callers are on main; async work is @MainActor).
 final class SpotifyAccount {
     static let port: UInt16 = 43821
     static let redirectURI = "http://127.0.0.1:43821/callback"
     static let dashboardURL = URL(string: "https://developer.spotify.com/dashboard")!
-    private static let scopes = "playlist-read-private playlist-read-collaborative"
+    private static let scopes = "playlist-read-private playlist-read-collaborative "
+        + "user-modify-playback-state user-read-playback-state"
     private static let tokenFile = Config.url.deletingLastPathComponent()
         .appendingPathComponent("spotify-token.json")
 
     enum Failure: LocalizedError {
-        case noClientID, notConnected, cancelled, timedOut, badState
+        case noClientID, notConnected, cancelled, timedOut, badState, noDevice
         case denied(String), server(String), listener(String)
 
         var errorDescription: String? {
@@ -28,6 +30,7 @@ final class SpotifyAccount {
             case .cancelled: return "Sign-in was cancelled."
             case .timedOut: return "Sign-in timed out. Try Connect Spotify… again."
             case .badState: return "The sign-in response didn't match. Try again."
+            case .noDevice: return "Spotify on this Mac isn't showing up as a device yet."
             case .denied(let why): return "Spotify didn't allow access (\(why))."
             case .server(let why): return why
             case .listener(let why):
@@ -47,6 +50,7 @@ final class SpotifyAccount {
     private struct Saved: Codable {
         let clientID: String
         let refreshToken: String
+        var scope: String?
     }
 
     private(set) var clientID = ""
@@ -55,8 +59,12 @@ final class SpotifyAccount {
     private var expiresAt = Date.distantPast
     private var refreshing: Task<Void, Error>?
     private var login: CallbackServer?
+    private var grantedScope = ""
+    private var deviceID: String?
 
     var isConnected: Bool { !clientID.isEmpty && refreshToken != nil }
+    /// Connected with permission to control playback (sign-ins from before this was added lack it).
+    var canControlPlayback: Bool { isConnected && grantedScope.contains("user-modify-playback-state") }
 
     func configure(clientID: String) {
         let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -65,12 +73,15 @@ final class SpotifyAccount {
         accessToken = nil
         let saved = (try? Data(contentsOf: Self.tokenFile)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         refreshToken = saved?.clientID == id && !id.isEmpty ? saved?.refreshToken : nil
+        grantedScope = refreshToken == nil ? "" : saved?.scope ?? ""
     }
 
     func disconnect() {
         login?.cancel()
         refreshToken = nil
         accessToken = nil
+        grantedScope = ""
+        deviceID = nil
         try? FileManager.default.removeItem(at: Self.tokenFile)
         log("spotify: disconnected")
     }
@@ -166,6 +177,77 @@ final class SpotifyAccount {
         return json
     }
 
+    // MARK: Playback (Spotify Connect)
+
+    /// Starts `uri` (playlist / album / artist) on this Mac's Spotify app.
+    /// `offset` picks the starting song; `waitForDevice` allows for Spotify having just launched.
+    @MainActor
+    func play(_ uri: String, shuffle: Bool, offset: Int?, waitForDevice: Bool) async throws {
+        var device = try await thisMac(wait: waitForDevice)
+        var body: [String: Any] = ["context_uri": uri]
+        if let offset { body["offset"] = ["position": offset] }
+        var status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body)
+        if status == 404 { // device went away (Spotify restarted): look it up again
+            deviceID = nil
+            device = try await thisMac(wait: true)
+            status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body)
+        }
+        guard (200..<300).contains(status) else { throw Failure.server("Spotify playback error (HTTP \(status))") }
+        // Shuffle after starting: the random first song is already picked, this shuffles the rest.
+        _ = try? await send("PUT", "me/player/shuffle",
+                            query: ["state": shuffle ? "true" : "false", "device_id": device])
+    }
+
+    /// The Spotify Connect id of the Spotify app on this Mac.
+    @MainActor
+    private func thisMac(wait: Bool) async throws -> String {
+        if let deviceID { return deviceID }
+        // Spotify names this Mac's device after the computer name (Host.current() can stall on DNS).
+        let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
+        for attempt in 0..<(wait ? 10 : 1) {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+            let json = try await get(URL(string: "https://api.spotify.com/v1/me/player/devices")!)
+            let devices = (json["devices"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+            let computers = devices.filter { ($0["type"] as? String)?.lowercased() == "computer" }
+            let mine = computers.first { $0["name"] as? String == name } ?? (computers.count == 1 ? computers.first : nil)
+            if let id = mine?["id"] as? String {
+                deviceID = id
+                return id
+            }
+        }
+        throw Failure.noDevice
+    }
+
+    /// A Web API call that returns no body worth reading. Returns the HTTP status.
+    @MainActor
+    @discardableResult
+    private func send(_ method: String, _ path: String, query: [String: String] = [:],
+                      body: [String: Any]? = nil, retried: Bool = false) async throws -> Int {
+        var q = URLComponents(string: "https://api.spotify.com/v1/\(path)")!
+        q.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var request = URLRequest(url: q.url!)
+        request.httpMethod = method
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        } else {
+            request.setValue("0", forHTTPHeaderField: "Content-Length")
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401, !retried {
+            accessToken = nil
+            return try await send(method, path, query: query, body: body, retried: true)
+        }
+        if !(200..<300).contains(status) {
+            let message = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
+                .flatMap { ($0["error"] as? [String: Any])?["message"] as? String } ?? ""
+            log("spotify \(method) \(path): HTTP \(status) \(message)")
+        }
+        return status
+    }
+
     @MainActor
     private func validAccessToken() async throws -> String {
         if let token = accessToken, Date() < expiresAt { return token }
@@ -205,15 +287,15 @@ final class SpotifyAccount {
         }
         accessToken = access
         expiresAt = Date().addingTimeInterval((json["expires_in"] as? Double ?? 3600) - 60)
-        if let refresh = json["refresh_token"] as? String {
-            refreshToken = refresh
-            save()
-        }
+        if let scope = json["scope"] as? String { grantedScope = scope }
+        if let refresh = json["refresh_token"] as? String { refreshToken = refresh }
+        save()
     }
 
     private func save() {
         guard let refreshToken,
-              let data = try? JSONEncoder().encode(Saved(clientID: clientID, refreshToken: refreshToken)) else { return }
+              let data = try? JSONEncoder().encode(Saved(clientID: clientID, refreshToken: refreshToken,
+                                                        scope: grantedScope)) else { return }
         try? data.write(to: Self.tokenFile, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.tokenFile.path)
     }

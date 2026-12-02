@@ -8,6 +8,8 @@ final class HotKey {
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
 
+    /// False when macOS or another app already has this shortcut.
+    private(set) var isRegistered = false
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
@@ -30,6 +32,7 @@ final class HotKey {
         let id = EventHotKeyID(signature: OSType(0x524D_4E55), id: 1) // "RMNU"
         let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id,
                                          GetApplicationEventTarget(), 0, &hotKeyRef)
+        isRegistered = status == noErr
         if status != noErr { print("[hotkey] register failed: \(status)") }
     }
 

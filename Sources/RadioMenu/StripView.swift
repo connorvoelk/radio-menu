@@ -10,6 +10,7 @@ struct StripView: View {
     var topInset: CGFloat
     var previousKey: String
     var nextKey: String
+    var toggleKey: String = "↩"
     var shuffleKey: String = "S"
     var onTapTile: (Int) -> Void = { _ in }
     var onTapOutside: () -> Void = {}
@@ -136,7 +137,7 @@ struct StripView: View {
         }()
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                KeyCap(text: "↩")
+                KeyCap(text: toggleKey)
                 Text(onAir ? "TURN OFF" : "TURN ON")
             }
             HStack(spacing: 8) {

@@ -7,6 +7,11 @@ struct Config: Decodable {
     var previousKeys = ["left", "a", "q"]
     var nextKeys = ["right", "d", "e"]
     var shuffleKeys = ["s"]
+    var previousTabKeys = ["up"]
+    var nextTabKeys = ["down"]
+    /// Turns the selected station on, or off if it's playing.
+    var toggleKeys = ["return", "space"]
+    var closeKeys = ["escape"]
     /// Seconds resting on a tile before it starts playing. 0 = only on release / Return.
     var autoPlayDelay = 0.6
     var sources = ["leonida", "spotify", "radio"]
@@ -26,6 +31,10 @@ struct Config: Decodable {
         previousKeys = try c.decodeIfPresent([String].self, forKey: .previousKeys) ?? d.previousKeys
         nextKeys = try c.decodeIfPresent([String].self, forKey: .nextKeys) ?? d.nextKeys
         shuffleKeys = try c.decodeIfPresent([String].self, forKey: .shuffleKeys) ?? d.shuffleKeys
+        previousTabKeys = try c.decodeIfPresent([String].self, forKey: .previousTabKeys) ?? d.previousTabKeys
+        nextTabKeys = try c.decodeIfPresent([String].self, forKey: .nextTabKeys) ?? d.nextTabKeys
+        toggleKeys = try c.decodeIfPresent([String].self, forKey: .toggleKeys) ?? d.toggleKeys
+        closeKeys = try c.decodeIfPresent([String].self, forKey: .closeKeys) ?? d.closeKeys
         autoPlayDelay = try c.decodeIfPresent(Double.self, forKey: .autoPlayDelay) ?? d.autoPlayDelay
         sources = try c.decodeIfPresent([String].self, forKey: .sources) ?? d.sources
         stations = try c.decodeIfPresent([LiveStations.Entry].self, forKey: .stations) ?? d.stations
@@ -34,7 +43,8 @@ struct Config: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, previousKeys, nextKeys, shuffleKeys, autoPlayDelay, sources, stations, spotifyClientId, spotify
+        case hotkey, previousKeys, nextKeys, shuffleKeys, previousTabKeys, nextTabKeys, toggleKeys, closeKeys
+        case autoPlayDelay, sources, stations, spotifyClientId, spotify
     }
 
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -55,16 +65,22 @@ struct Config: Decodable {
     }
 
     /// Saves the Spotify Client ID into config.json, keeping the rest of the file as written.
-    static func setSpotifyClientID(_ id: String) throws {
+    static func setSpotifyClientID(_ id: String) throws { try set("spotifyClientId", to: id) }
+
+    /// Writes one text setting into config.json, keeping the rest of the file as written.
+    static func set(_ key: String, to value: String) throws {
         var text = (try? String(contentsOf: url, encoding: .utf8)) ?? defaultFile
-        let entry = "\"spotifyClientId\": \"\(id)\""
-        if let r = text.range(of: #""spotifyClientId"\s*:\s*"[^"]*""#, options: .regularExpression) {
+        let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let entry = "\"\(key)\": \"\(escaped)\""
+        if let r = text.range(of: #""\#(key)"\s*:\s*"(\\.|[^"\\])*""#, options: .regularExpression) {
             text.replaceSubrange(r, with: entry)
         } else if let brace = text.firstIndex(of: "{") {
             let rest = text[text.index(after: brace)...].trimmingCharacters(in: .whitespacesAndNewlines)
             text.insert(contentsOf: "\n  \(entry)" + (rest.hasPrefix("}") ? "" : ","), at: text.index(after: brace))
         } else {
-            text = defaultFile.replacingOccurrences(of: "\"spotifyClientId\": \"\"", with: entry)
+            text = defaultFile
+            try set(key, to: value) // fall back on a fresh file
+            return
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try text.write(to: url, atomically: true, encoding: .utf8)
@@ -75,31 +91,50 @@ struct Config: Decodable {
       "hotkey": "option+tab",
       "previousKeys": ["left", "a", "q"],
       "nextKeys": ["right", "d", "e"],
+      "previousTabKeys": ["up"],
+      "nextTabKeys": ["down"],
+      "toggleKeys": ["return", "space"],
       "shuffleKeys": ["s"],
+      "closeKeys": ["escape"],
       "autoPlayDelay": 0.6,
       "sources": ["leonida", "spotify", "radio"],
       "stations": [
-        {"name": "KEXP", "frequency": "90.3", "city": "Seattle", "stream": "https://kexp.streamguys1.com/kexp160.aac"}
+    \(LiveStations.defaultsJSON)
       ],
       "spotifyClientId": "",
       "spotify": [],
-      "_help": "Hold the hotkey to open, release to tune; tap it to keep the strip open. Return turns the selected station on or off. Key names: a-z, 0-9, left, right, up, down, tab, space, return, escape, delete, f1-f12, and ` [ ] , . / ; ' - =. Hotkey modifiers: cmd, option, ctrl, shift. Tabs (sources), in any order: leonida (the GTA VI stations, played in Spotify), spotify (your playlists), radio (real stations). stations: the Radio tab, each with a name and a stream link (a direct stream, .pls or .m3u), plus optional frequency and city. spotifyClientId: from developer.spotify.com/dashboard (or use Connect Spotify… in the menu) so the Spotify tab shows your playlists. spotify: extra playlist/album/artist links for the Spotify tab (Share > Copy link). Use Reload Settings in the menu bar after editing."
+      "_help": "\(helpText)"
     }
 
     """
+
+    static let helpText = "Hold the hotkey to open, release to tune; tap it to keep the strip open (Change Hotkey… in the menu records a new one). Keys while open: previousKeys / nextKeys move through stations, previousTabKeys / nextTabKeys change tab, toggleKeys turn the selected station on or off, shuffleKeys toggle shuffle, closeKeys close the strip. Key names: a-z, 0-9, left, right, up, down, tab, space, return, escape, delete, f1-f20, keypad0-keypad9, and ` [ ] , . / ; ' - =. Hotkey modifiers: cmd, option, ctrl, shift (or none, e.g. \\\"f5\\\"). Tabs (sources), in any order: leonida (the GTA VI stations, played in Spotify), spotify (your playlists), radio (real stations). stations: the Radio tab, each with a name and a stream link (a direct stream, .pls or .m3u), plus optional frequency, city, logo (image link), logoBackground (\\\"#RRGGBB\\\") and logoCrop ([x, y, width, height] as fractions). spotifyClientId: from developer.spotify.com/dashboard (or use Connect Spotify… in the menu). spotify: extra playlist/album/artist links for the Spotify tab (Share > Copy link). Use Reload Settings in the menu bar after editing."
 }
 
 /// Parsed key settings.
 struct KeyBindings {
+    struct Keys {
+        let codes: Set<UInt16>
+        /// The first key, as shown on the strip.
+        let label: String
+
+        func contains(_ code: UInt16) -> Bool { codes.contains(code) }
+    }
+
     var hotKeyCode = kVK_Tab
     var hotKeyModifiers = optionKey
     var hotKeyLabel = "⌥⇥"
-    var previous: Set<UInt16> = [UInt16(kVK_LeftArrow)]
-    var next: Set<UInt16> = [UInt16(kVK_RightArrow)]
-    var shuffle: Set<UInt16> = [UInt16(kVK_ANSI_S)]
-    var previousLabel = "←"
-    var nextLabel = "→"
-    var shuffleLabel = "S"
+    var previous: Keys
+    var next: Keys
+    var previousTab: Keys
+    var nextTab: Keys
+    var toggle: Keys
+    var shuffle: Keys
+    var close: Keys
+    var previousLabel: String { previous.label }
+    var nextLabel: String { next.label }
+    var toggleLabel: String { toggle.label }
+    var shuffleLabel: String { shuffle.label }
 
     init(_ config: Config) {
         if let hk = Self.parseHotkey(config.hotkey) {
@@ -107,12 +142,30 @@ struct KeyBindings {
         } else {
             log("couldn't read hotkey \"\(config.hotkey)\", using option+tab")
         }
-        let prev = config.previousKeys.compactMap { Self.codes[$0.lowercased()] }
-        let nxt = config.nextKeys.compactMap { Self.codes[$0.lowercased()] }
-        if !prev.isEmpty { previous = Set(prev.map(UInt16.init)); previousLabel = Self.glyph(config.previousKeys[0]) }
-        if !nxt.isEmpty { next = Set(nxt.map(UInt16.init)); nextLabel = Self.glyph(config.nextKeys[0]) }
-        let shuf = config.shuffleKeys.compactMap { Self.codes[$0.lowercased()] }
-        if !shuf.isEmpty { shuffle = Set(shuf.map(UInt16.init)); shuffleLabel = Self.glyph(config.shuffleKeys[0]) }
+        let d = Config()
+        previous = Self.keys(config.previousKeys, "previousKeys", or: d.previousKeys)
+        next = Self.keys(config.nextKeys, "nextKeys", or: d.nextKeys)
+        previousTab = Self.keys(config.previousTabKeys, "previousTabKeys", or: d.previousTabKeys)
+        nextTab = Self.keys(config.nextTabKeys, "nextTabKeys", or: d.nextTabKeys)
+        toggle = Self.keys(config.toggleKeys, "toggleKeys", or: d.toggleKeys)
+        shuffle = Self.keys(config.shuffleKeys, "shuffleKeys", or: d.shuffleKeys)
+        close = Self.keys(config.closeKeys, "closeKeys", or: d.closeKeys)
+    }
+
+    private static func keys(_ names: [String], _ setting: String, or fallback: [String]) -> Keys {
+        let known = names.filter { codes[$0.lowercased()] != nil }
+        for bad in names where codes[bad.lowercased()] == nil { log("\(setting): unknown key \"\(bad)\"") }
+        let use = known.isEmpty ? fallback : known
+        var set = Set(use.compactMap { codes[$0.lowercased()] }.map(UInt16.init))
+        if set.contains(UInt16(kVK_Return)) { set.insert(UInt16(kVK_ANSI_KeypadEnter)) } // the other Return key
+        return Keys(codes: set, label: glyph(use[0]))
+    }
+
+    /// The config name for a key code, for recording a new hotkey.
+    static func name(for code: Int) -> String? {
+        let preferred: Set<String> = ["return", "escape", "`"]
+        return codes.filter { $0.value == code }.map(\.key)
+            .min { (preferred.contains($0) ? 0 : 1, $0.count) < (preferred.contains($1) ? 0 : 1, $1.count) }
     }
 
     static func parseHotkey(_ spec: String) -> (Int, Int, String)? {
@@ -143,6 +196,13 @@ struct KeyBindings {
         case "space": return "Space"
         case "escape", "esc": return "Esc"
         case "delete": return "⌫"
+        case "forwarddelete": return "⌦"
+        case "keypadenter": return "⌤"
+        case "home": return "↖"
+        case "end": return "↘"
+        case "pageup": return "⇞"
+        case "pagedown": return "⇟"
+        case let n where n.hasPrefix("keypad"): return String(n.dropFirst(6))
         default: return name.uppercased()
         }
     }
@@ -164,5 +224,12 @@ struct KeyBindings {
         "'": kVK_ANSI_Quote, "-": kVK_ANSI_Minus, "=": kVK_ANSI_Equal, "\\": kVK_ANSI_Backslash,
         "f1": kVK_F1, "f2": kVK_F2, "f3": kVK_F3, "f4": kVK_F4, "f5": kVK_F5, "f6": kVK_F6,
         "f7": kVK_F7, "f8": kVK_F8, "f9": kVK_F9, "f10": kVK_F10, "f11": kVK_F11, "f12": kVK_F12,
+        "f13": kVK_F13, "f14": kVK_F14, "f15": kVK_F15, "f16": kVK_F16, "f17": kVK_F17, "f18": kVK_F18,
+        "f19": kVK_F19, "f20": kVK_F20,
+        "keypad0": kVK_ANSI_Keypad0, "keypad1": kVK_ANSI_Keypad1, "keypad2": kVK_ANSI_Keypad2,
+        "keypad3": kVK_ANSI_Keypad3, "keypad4": kVK_ANSI_Keypad4, "keypad5": kVK_ANSI_Keypad5,
+        "keypad6": kVK_ANSI_Keypad6, "keypad7": kVK_ANSI_Keypad7, "keypad8": kVK_ANSI_Keypad8,
+        "keypad9": kVK_ANSI_Keypad9, "keypadenter": kVK_ANSI_KeypadEnter, "forwarddelete": kVK_ForwardDelete,
+        "home": kVK_Home, "end": kVK_End, "pageup": kVK_PageUp, "pagedown": kVK_PageDown,
     ]
 }
