@@ -4,6 +4,13 @@
 
 A menu-bar radio for your Mac, inspired by the in-car radio picker in GTA VI. A strip of station tiles drops down across the top of the screen over a dark blur. Flip through it and the station starts playing.
 
+## Install
+
+1. Download the latest **Radio-Menu-*.zip** from [Releases](https://github.com/connorvoelk/radio-menu/releases/latest), open it, and drag **Radio Menu** into Applications.
+2. Open it. macOS warns that Apple could not verify it, because Radio Menu isn't notarized (that needs Apple's paid developer program). Choose **Done**, then go to **System Settings › Privacy & Security** and choose **Open Anyway**. You only do this once.
+
+It needs macOS 14 or later, on an Apple silicon or Intel Mac. Or build it yourself (below).
+
 ## Use
 
 - **Hold ⌥Tab** to drop the strip down. Swipe left and right with two fingers (or use ← → / A D / Q E) to browse. Let go to keep the station.
@@ -108,8 +115,14 @@ Requires Xcode / Swift 5.9+ and macOS 14+.
 
 `build.sh` signs the app with your Apple Development certificate if you have one. It's free with any Apple ID, no paid membership needed: in Xcode, open **Settings › Accounts**, add your Apple ID, then choose **Manage Certificates › + › Apple Development**. With it, macOS remembers the permissions you give Radio Menu (such as controlling Spotify) from one build to the next. Without it, the app is signed ad hoc and macOS may ask again after each build. The first signed build may ask to use your keychain; choose **Always Allow**.
 
-## Sharing
+## Releases
 
-Apps from outside the App Store open without a warning only when they're notarized by Apple, and that needs the paid Apple Developer Program. Radio Menu isn't notarized. So to run a copy someone else built, open it once, then go to **System Settings › Privacy & Security** and choose **Open Anyway**. Or build it yourself with the steps above.
+To publish a new version, push a version tag, or open the repository's **Actions** tab, choose **Release**, then **Run workflow**:
+
+```bash
+git tag v0.3 && git push origin v0.3
+```
+
+GitHub builds the app for Apple silicon and Intel, signs it ad hoc, and attaches the zip to a new release with install steps. Builds you share yourself should be signed ad hoc too (`SIGN_IDENTITY=- ./build.sh`), not with your certificate: a certificate's name, usually your email address, can be read from the app.
 
 Not affiliated with Rockstar Games, Spotify, YouTube, Twitch, Spinitron, or any of the radio stations. Station logos are loaded from each station's own website or its Spinitron page.

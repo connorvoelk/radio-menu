@@ -1,22 +1,34 @@
 #!/bin/bash
 # Builds Radio Menu and wraps it in a .app bundle at build/Radio Menu.app
+#
+# Options, as environment variables:
+#   UNIVERSAL=1      build for both Apple silicon and Intel Macs (for sharing; takes about twice as long)
+#   VERSION=0.3      the version number the app shows
+#   SIGN_IDENTITY=-  sign ad hoc instead of with your certificate (see below)
 set -euo pipefail
 cd "$(dirname "$0")"
-swift build -c release
+ARCHS=()
+if [ -n "${UNIVERSAL:-}" ]; then ARCHS=(--arch arm64 --arch x86_64); fi
+swift build -c release ${ARCHS[@]+"${ARCHS[@]}"}
+BIN="$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/RadioMenu"
 APP="build/Radio Menu.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/RadioMenu "$APP/Contents/MacOS/RadioMenu"
+cp "$BIN" "$APP/Contents/MacOS/RadioMenu"
 cp Info.plist "$APP/Contents/Info.plist"
+if [ -n "${VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+fi
 # The app icon is drawn in code; render it and pack it into an .icns.
 ICONSET="$(mktemp -d)/AppIcon.iconset"
-.build/release/RadioMenu --iconset "$ICONSET"
+"$APP/Contents/MacOS/RadioMenu" --iconset "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
 # Sign with your Apple Development certificate if you have one (free with any Apple ID: Xcode >
 # Settings > Accounts > Manage Certificates > +). macOS then remembers the permissions you give
 # Radio Menu across rebuilds. Without one the app is signed ad hoc, and macOS asks again after each build.
-# SIGN_IDENTITY picks a certificate by name or SHA-1 hash, or "-" for ad hoc.
+# SIGN_IDENTITY picks a certificate by name or SHA-1 hash, or "-" for ad hoc. Builds you share should
+# be signed ad hoc: a certificate's name, which is usually your email address, is readable in the app.
 IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development/ { print $2; exit }')}"
 if ! codesign --force --sign "${IDENTITY:--}" "$APP" >/dev/null 2>&1; then
     echo "Signing with your certificate failed, so signing ad hoc instead." >&2

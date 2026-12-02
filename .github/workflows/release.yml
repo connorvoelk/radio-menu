@@ -1,0 +1,55 @@
+# Builds Radio Menu and publishes it as a GitHub release with a downloadable zip.
+#
+# To make a release, either:
+#   - push a version tag:  git tag v0.3 && git push origin v0.3
+#   - or open the Actions tab, choose Release, then Run workflow, and enter the version.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, like 0.3
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          VERSION="${VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::\"$VERSION\" isn't a version number like 0.3 or 1.0.2"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Signed ad hoc: Radio Menu isn't notarized, so people choose Open Anyway the first time.
+      - name: Build
+        run: UNIVERSAL=1 SIGN_IDENTITY=- ./build.sh
+
+      - name: Zip
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "build/Radio Menu.app" "Radio-Menu-$VERSION.zip"
+          lipo -archs "build/Radio Menu.app/Contents/MacOS/RadioMenu"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "Radio-Menu-$VERSION.zip" \
+            --target "$GITHUB_SHA" \
+            --title "Radio Menu $VERSION" \
+            --notes-file .github/release-notes.md \
+            --generate-notes
