@@ -25,6 +25,16 @@ final class OverlayHostingView: NSHostingView<StripView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// CGWindowListCreateImage, for the tab-switch test hook. It's looked up at run time because it's
+/// deprecated in favor of ScreenCaptureKit, which would ask for screen-recording permission; this
+/// only ever captures Radio Menu's own window, which needs none.
+private let windowImage: (@convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption)
+                          -> Unmanaged<CGImage>?)? = {
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil } // RTLD_DEFAULT
+    return unsafeBitCast(symbol, to: (@convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption)
+                                      -> Unmanaged<CGImage>?).self)
+}()
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let player = Player()
     let library = SourceLibrary()
@@ -89,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else if let i = args.firstIndex(of: "--settings-snapshot"), i + 1 < args.count {
             snapshotSettings(into: URL(fileURLWithPath: args[i + 1]))
+        } else if let i = args.firstIndex(of: "--tab-switch-frames"), i + 1 < args.count {
+            recordTabSwitch(to: URL(fileURLWithPath: args[i + 1]))
         } else {
             // Say hello on launch so it's obvious the app is running.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.show(sticky: true) }
@@ -274,6 +286,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Spotify sign-in
 
+    /// Test hook: opens the strip, changes tab, and records the strip every 1/30 s
+    /// (a contact sheet, plus how bright the tile row is in each frame, in the log). Plays nothing.
+    private func recordTabSwitch(to sheetURL: URL) {
+        show(sticky: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            let inset = self.host.rootView.topInset
+            let bounds = self.host.bounds
+            let scale = self.panel.backingScaleFactor
+            // The band with the strip in it, and the tile row inside that (points, from the top).
+            let band = CGRect(x: bounds.midX - 520, y: 0, width: 1040, height: inset + 230)
+            let row = CGRect(x: bounds.midX - 246, y: inset + 28, width: 492, height: 108)
+            var frames: [CGImage] = []
+            // To the Radio tab (its tiles are there from the start), or else the next one.
+            let sources = self.library.sources
+            let target = sources.firstIndex { $0.id == "radio" && !$0.channels.isEmpty }
+                .flatMap { $0 == self.model.sourceIndex ? nil : $0 }
+                ?? StripModel.wrap(self.model.sourceIndex + 1, sources.count)
+            var start = CACurrentMediaTime() + 1
+            Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { timer in
+                if frames.count == 3 { // a few frames of the old tab first
+                    start = CACurrentMediaTime()
+                    self.model.switchTab(to: target, position: 0)
+                }
+                let t = CACurrentMediaTime() - start
+                // What the window server shows for the strip's band. (Drawing the view ourselves takes
+                // longer than a frame and holds up the animation.) An app may capture its own windows.
+                let screen = self.panel.frame, top = NSScreen.screens[0].frame.maxY
+                let area = CGRect(x: screen.minX + band.minX, y: top - screen.maxY + band.minY,
+                                  width: band.width, height: band.height)
+                guard let image = windowImage?(area, .optionIncludingWindow, CGWindowID(self.panel.windowNumber),
+                                               [.boundsIgnoreFraming, .bestResolution])?.takeRetainedValue() else { return }
+                frames.append(image)
+                let px = { (r: CGRect) in CGRect(x: (r.minX - band.minX) * scale, y: (r.minY - band.minY) * scale,
+                                                 width: r.width * scale, height: r.height * scale) }
+                // Mean brightness of the tile row.
+                var sum = 0.0, count = 0.0
+                if let cells = image.cropping(to: px(row)), let ctx = CGContext(
+                    data: nil, width: cells.width, height: cells.height, bitsPerComponent: 8, bytesPerRow: cells.width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    ctx.draw(cells, in: CGRect(x: 0, y: 0, width: cells.width, height: cells.height))
+                    let p = ctx.data!.assumingMemoryBound(to: UInt8.self)
+                    for k in stride(from: 0, to: cells.width * cells.height * 4, by: 4) {
+                        sum += 0.299 * Double(p[k]) + 0.587 * Double(p[k + 1]) + 0.114 * Double(p[k + 2])
+                        count += 1
+                    }
+                }
+                log(String(format: "frame %02d  t=%+.3f  row=%.1f", frames.count - 1, t, sum / max(count, 1)))
+                guard frames.count >= 28 else { return }
+                timer.invalidate()
+                // Four frames a row, half size.
+                let w = frames[0].width / 2, h = frames[0].height / 2, cols = 4
+                let rows = (frames.count + cols - 1) / cols
+                if let sheet = CGContext(data: nil, width: w * cols, height: h * rows, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    sheet.setFillColor(CGColor(gray: 0.25, alpha: 1))
+                    sheet.fill(CGRect(x: 0, y: 0, width: w * cols, height: h * rows))
+                    for (i, f) in frames.enumerated() {
+                        sheet.draw(f, in: CGRect(x: (i % cols) * w, y: (rows - 1 - i / cols) * h, width: w, height: h))
+                    }
+                    if let out = sheet.makeImage() {
+                        try? NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:])?.write(to: sheetURL)
+                    }
+                }
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
     /// Test hook: opens Settings and saves a picture of each pane, then quits.
     private func snapshotSettings(into folder: URL) {
         openSettings()
@@ -451,7 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let s = StripModel.wrap(model.sourceIndex + delta, n)
         let src = library.sources[s]
         let p = player.current.flatMap { src.channels.firstIndex(of: $0) } ?? model.remembered[src.id] ?? 0
-        model.jump(source: s, position: p)
+        model.switchTab(to: s, position: p)
         scheduleAutoPlay() // changing tab tunes in too, after the same pause as browsing
     }
 

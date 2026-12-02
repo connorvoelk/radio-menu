@@ -58,7 +58,6 @@ struct StripView: View {
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: model.isVisible)
         .animation(.spring(response: 0.26, dampingFraction: 0.86), value: model.position)
-        .animation(.easeOut(duration: 0.18), value: model.sourceIndex)
     }
 
     private var content: some View {
@@ -66,14 +65,18 @@ struct StripView: View {
             HStack(spacing: 16) {
                 SourceTabs(titles: library.sources.map(\.title), active: model.sourceIndex)
                     .frame(width: Self.sideWidth, alignment: .trailing)
+                // The tiles and their arrows fade in after a tab change; everything else changes at once.
                 Image(systemName: "chevron.left")
                     .font(.system(size: 15, weight: .bold))
                     .opacity(channels.count > 1 ? 0.9 : 0.2)
+                    .opacity(model.rowOpacity)
                 tileRow
                     .frame(width: Self.rowWidth, height: Self.bigTile + 8)
+                    .opacity(model.rowOpacity)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 15, weight: .bold))
                     .opacity(channels.count > 1 ? 0.9 : 0.2)
+                    .opacity(model.rowOpacity)
                 actionPrompt
                     .frame(width: Self.sideWidth, alignment: .leading)
             }
