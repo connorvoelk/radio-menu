@@ -120,10 +120,12 @@ enum Spotify {
         if !wasRunning { await launchInBackground() }
 
         if let account, account.canControlPlayback {
-            let count = shuffle ? await SongCounts.shared.count(for: uri) : nil
+            let resume = Resume.position(for: uri)
+            let count = shuffle && resume == nil ? await SongCounts.shared.count(for: uri) : nil
             let offset = count.flatMap { $0 > 0 ? Int.random(in: 0..<$0) : nil }
             do {
-                try await account.play(uri, shuffle: shuffle, offset: offset, waitForDevice: !wasRunning)
+                if resume != nil { log("spotify: picking up where this playlist left off") }
+                try await account.play(uri, shuffle: shuffle, offset: offset, resume: resume, waitForDevice: !wasRunning)
                 if !wasRunning { await keepInBackground(hideAnyway: true) }
                 return
             } catch {
@@ -151,6 +153,32 @@ enum Spotify {
         end tell
         """)
         if !wasFront { await keepInBackground(hideAnyway: !wasRunning) }
+    }
+
+    /// Notes the song (and how far into it) a playlist is on, so coming back to it picks up there.
+    static func remember(_ uri: String, account: SpotifyAccount?) async {
+        guard let account, account.canControlPlayback,
+              let now = try? await account.playback(), now.context == uri, let position = now.position else { return }
+        Resume.save(position, for: uri)
+    }
+
+    /// Where each playlist was left, kept between launches.
+    enum Resume {
+        private static let key = "spotifyResume"
+
+        static func position(for uri: String) -> SpotifyAccount.Position? {
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let all = try? JSONDecoder().decode([String: SpotifyAccount.Position].self, from: data) else { return nil }
+            return all[uri]
+        }
+
+        static func save(_ position: SpotifyAccount.Position, for uri: String) {
+            var all = (UserDefaults.standard.data(forKey: key))
+                .flatMap { try? JSONDecoder().decode([String: SpotifyAccount.Position].self, from: $0) } ?? [:]
+            all[uri] = position
+            if all.count > 200 { all.removeValue(forKey: all.keys.first { $0 != uri }!) }
+            UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: key)
+        }
     }
 
     /// Turns Spotify's own shuffle on or off for what's playing now.

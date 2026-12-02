@@ -4,6 +4,7 @@ import SwiftUI
 enum PlayTarget: Equatable {
     case stream(url: URL, feed: NowPlayingFeed?) // a radio station's web stream
     case spotify(uri: String)                  // spotify:playlist:…
+    case web(WebStream)                        // a YouTube or Twitch live stream, in a small video window
 }
 
 /// One tile in the strip.

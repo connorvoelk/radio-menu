@@ -14,4 +14,6 @@ ICONSET="$(mktemp -d)/AppIcon.iconset"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
 codesign --force --sign - "$APP" >/dev/null
+# Tell Launch Services about the new build, so its icon shows up (in Now Playing too).
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" || true
 echo "Built $APP"

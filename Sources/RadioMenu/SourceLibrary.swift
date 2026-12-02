@@ -1,6 +1,6 @@
 import AppKit
 
-/// The tabs (Leonida Radio / Spotify / Radio) and the tiles in each.
+/// The tabs (Leonida Radio / Spotify / Radio / Streams) and the tiles in each.
 final class SourceLibrary: ObservableObject {
     struct Source: Identifiable {
         let id: String
@@ -19,11 +19,15 @@ final class SourceLibrary: ObservableObject {
     private var spotifyLinks: [Channel] = []
     private var spotifyLoading = false
     private var spotifyError: String?
+    /// The settings last applied, so a change only reloads what it touches.
+    private var applied: Config?
 
     func configure(_ config: Config) {
+        let old = applied
+        applied = config
         spotifyAccount.configure(clientID: config.spotifyClientId)
-        spotifyLinks = Spotify.channels(from: config.spotify)
-        spotifyError = nil
+        let linksChanged = old?.spotify != config.spotify
+        if linksChanged { spotifyLinks = Spotify.channels(from: config.spotify) }
         sources = config.sources.compactMap { kind -> Source? in
             switch kind.lowercased().filter({ $0.isLetter || $0.isNumber }) {
             case "leonida", "leonidaradio", "gta", "gtavi", "gta6":
@@ -36,6 +40,10 @@ final class SourceLibrary: ObservableObject {
                 let stations = LiveStations.channels(from: config.stations)
                 return Source(id: "radio", title: "RADIO", channels: stations,
                               status: stations.isEmpty ? "ADD STATIONS IN SETTINGS" : nil)
+            case "streams", "stream", "youtube", "twitch":
+                let streams = WebStream.channels(from: config.streams)
+                return Source(id: "streams", title: "STREAMS", channels: streams,
+                              status: streams.isEmpty ? "ADD YOUTUBE OR TWITCH STREAMS IN SETTINGS" : nil)
             case "spotify":
                 guard Spotify.isInstalled else {
                     return Source(id: "spotify", title: "SPOTIFY", channels: [], status: "SPOTIFY APP NOT INSTALLED")
@@ -49,17 +57,29 @@ final class SourceLibrary: ObservableObject {
         if sources.isEmpty {
             sources = [Source(id: "radio", title: "RADIO", channels: LiveStations.channels(from: config.stations))]
         }
-        if sources.contains(where: { $0.id == "radio" }) {
-            let stations = config.stations
+        if Spotify.isInstalled { composeSpotify() }
+
+        // Logos for stations that are new or changed.
+        let newStations = config.stations.filter { !(old?.stations.contains($0) ?? false) }
+        if !newStations.isEmpty {
             Task { @MainActor in
-                for (id, logo) in await LiveStations.logos(for: stations) { self.artwork[id] = logo }
+                for (id, logo) in await LiveStations.logos(for: newStations) { self.artwork[id] = logo }
+            }
+        }
+        // Thumbnails for new streams.
+        for entry in config.streams where !(old?.streams.contains { $0.url == entry.url } ?? false) {
+            guard let stream = WebStream(link: entry.url) else { continue }
+            Task { @MainActor in
+                if let image = await stream.info().image { self.artwork["web:\(entry.url)"] = image }
             }
         }
         // Covers and titles for Spotify links are public lookups, so fetch them up front.
-        if let leonida = sources.first(where: { $0.id == "leonida" }) { loadCovers(leonida.channels, rename: false) }
+        if old == nil, let leonida = sources.first(where: { $0.id == "leonida" }) {
+            loadCovers(leonida.channels, rename: false)
+        }
         if sources.contains(where: { $0.id == "spotify" }) && Spotify.isInstalled {
-            loadCovers(spotifyLinks, rename: true)
-            refreshSpotify()
+            if linksChanged { loadCovers(spotifyLinks, rename: true) }
+            if old == nil || old?.spotifyClientId != config.spotifyClientId { refreshSpotify() }
         }
     }
 

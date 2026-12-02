@@ -8,9 +8,9 @@ func log(_ message: String) {
     fflush(stdout)
 }
 
-/// Plays whichever tile was picked: a radio stream in-app, or a playlist in Spotify.
-/// Only one of the two ever plays: starting one stops the other, and if Spotify starts
-/// playing by itself (its own window, its play key) the radio turns off.
+/// Plays whichever tile was picked: a radio stream in-app, a playlist in Spotify, or a
+/// YouTube / Twitch stream in a small video window. Only one ever plays: starting one stops
+/// the others, and if Spotify starts playing by itself (its own window) the rest turn off.
 final class Player: ObservableObject {
     @Published private(set) var current: Channel?
     @Published private(set) var songTitle: String?
@@ -19,7 +19,7 @@ final class Player: ObservableObject {
     /// Spotify stations start on a random song and keep shuffling. Remembered between launches.
     @Published private(set) var shuffle = UserDefaults.standard.object(forKey: "shuffle") as? Bool ?? true
     /// Test mode: run everything silently.
-    var muted = false { didSet { stream.muted = muted } }
+    var muted = false { didSet { stream.muted = muted; web.muted = muted } }
 
     /// When connected with playback access, Spotify plays through Spotify Connect (no window).
     var spotifyAccount: SpotifyAccount?
@@ -30,6 +30,7 @@ final class Player: ObservableObject {
     var onPreviousStation: (() -> Void)?
 
     private let stream = StreamPlayer()
+    private let web = WebStreamPlayer()
     private var generation = 0
     private var songTimer: Timer?
     /// The radio station that was on last, so the play key can bring it back.
@@ -46,6 +47,18 @@ final class Player: ObservableObject {
             self.buffering = false
             self.songTitle = "Station unavailable"
             self.publishNowPlaying()
+        }
+        stream.onTitle = { [weak self] text in self?.streamAnnounced(text) }
+        web.onPlaying = { [weak self] in self?.started() }
+        web.onFailed = { [weak self] message in
+            guard let self else { return }
+            log("stream: \(message)")
+            self.buffering = false
+            self.songTitle = message
+            self.songArtist = nil
+        }
+        web.onClosed = { [weak self] in
+            if case .web = self?.current?.target { self?.turnOff() }
         }
         setUpMediaKeys()
         DistributedNotificationCenter.default().addObserver(
@@ -70,16 +83,15 @@ final class Player: ObservableObject {
         buffering = true
         songTimer?.invalidate()
         log("play → \(channel.name)")
+        leave(previous, for: channel)
 
         switch channel.target {
         case .stream(let url, let feed):
             lastStream = channel
-            if case .spotify = previous?.target { spotify { await Spotify.pause() } }
             stream.play(url)
             publishNowPlaying()
             if let feed { poll(gen, every: 15) { await feed.current() } }
         case .spotify(let uri):
-            if case .stream = previous?.target { stream.stop() }
             clearNowPlaying() // Spotify takes the media keys from here
             spotify { [weak self] in
                 guard let self, gen == self.generation else { return } // already flipped past it
@@ -92,6 +104,35 @@ final class Player: ObservableObject {
                 self.started()
                 self.poll(gen, every: 4) { await AppleScript.nowPlaying(app: "Spotify") }
             }
+        case .web(let site):
+            clearNowPlaying() // the site's player shows itself in Now Playing
+            web.play(site, title: channel.name)
+            Task { @MainActor in
+                let info = await site.info()
+                guard gen == self.generation, self.songTitle == nil else { return }
+                self.songTitle = info.title ?? "Live on \(site.site)"
+                self.songArtist = info.author
+                log("now playing: \(info.author ?? "?") - \(info.title ?? "?")")
+            }
+        }
+    }
+
+    /// Stops what was playing before, unless the next pick takes over the same player.
+    /// Leaving a Spotify playlist notes where it was, so coming back picks up from there.
+    private func leave(_ previous: Channel?, for next: Channel?) {
+        guard let previous else { return }
+        switch previous.target {
+        case .stream:
+            if case .stream = next?.target {} else { stream.stop() } // a new stream replaces it anyway
+        case .spotify(let uri):
+            let account = spotifyAccount
+            let staysOnSpotify = isSpotify(next)
+            spotify {
+                await Spotify.remember(uri, account: account)
+                if !staysOnSpotify { await Spotify.pause() }
+            }
+        case .web:
+            if case .web = next?.target {} else { web.stop() }
         }
     }
 
@@ -113,13 +154,8 @@ final class Player: ObservableObject {
         songArtist = nil
         buffering = false
         songTimer?.invalidate()
-        switch previous.target {
-        case .stream:
-            stream.stop()
-            publishNowPlaying(paused: previous) // the play key brings it back
-        case .spotify:
-            spotify { await Spotify.pause() }
-        }
+        leave(previous, for: nil)
+        if case .stream = previous.target { publishNowPlaying(paused: previous) } // the play key brings it back
         log("off")
     }
 
@@ -160,14 +196,27 @@ final class Player: ObservableObject {
     /// Spotify says it's playing. If the radio is on, either Radio Menu's own late command
     /// caused it (pause Spotify again) or the user started Spotify (the radio steps aside).
     private func spotifyStartedPlaying() {
-        guard case .stream = current?.target else { return }
+        guard let current, !isSpotify(current) else { return }
         if spotifyBusy {
-            log("spotify started under the radio; pausing it")
+            log("spotify started under \(current.name); pausing it")
             spotify { await Spotify.pause() }
         } else {
-            log("spotify started playing; turning the radio off")
+            log("spotify started playing; turning \(current.name) off")
             turnOff()
         }
+    }
+
+    // MARK: Song titles from the stream
+
+    /// A station without its own playlist feed may announce each song in the stream itself.
+    private func streamAnnounced(_ text: String) {
+        guard case .stream(_, let feed) = current?.target, feed == nil,
+              let song = LiveStations.song(fromStreamTitle: text),
+              song.title != songTitle || song.artist != songArtist else { return }
+        songTitle = song.title
+        songArtist = song.artist
+        log("now playing: \(song.artist) - \(song.title)")
+        publishNowPlaying()
     }
 
     // MARK: Media keys and Now Playing
@@ -211,6 +260,9 @@ final class Player: ObservableObject {
         case .spotify:
             spotify { await Spotify.playPause() }
             return true
+        case .web:
+            web.togglePause()
+            return true
         case nil: return mediaPlay()
         }
     }
@@ -224,6 +276,10 @@ final class Player: ObservableObject {
     }
 
     private func mediaPause() -> Bool {
+        if case .web = current?.target {
+            web.togglePause()
+            return true
+        }
         guard case .stream = current?.target else { return false }
         log("pause key")
         turnOff()
@@ -242,13 +298,16 @@ final class Player: ObservableObject {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             MPNowPlayingInfoPropertyPlaybackRate: paused == nil ? 1.0 : 0.0,
         ]
-        if let image = artwork(station) {
+        if let image = artwork(station) ?? Self.appArtwork {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         let center = MPNowPlayingInfoCenter.default()
         center.nowPlayingInfo = info
         center.playbackState = paused == nil ? .playing : .paused
     }
+
+    /// Shown in Now Playing for a station without a logo.
+    private static let appArtwork = AppIcon.png(pixels: 600).flatMap(NSImage.init(data:))
 
     private func clearNowPlaying() {
         let center = MPNowPlayingInfoCenter.default()
@@ -289,13 +348,15 @@ final class Player: ObservableObject {
 final class StreamPlayer {
     var onPlaying: (() -> Void)?
     var onFailed: (() -> Void)?
+    /// The song the playing stream announces ("Artist - Title"), for stations that send it.
+    var onTitle: ((String) -> Void)?
     var muted = false {
-        didSet { if active != nil, !waitingForStart, rampTimer?.isValid != true { active?.volume = muted ? 0 : 1 } }
+        didSet { if active != nil, !waitingForStart, rampTimer?.isValid != true { active?.player.volume = muted ? 0 : 1 } }
     }
 
-    private var active: AVPlayer?
+    private var active: Tuner?
     private var activeURL: URL?
-    private var warm: [URL: AVPlayer] = [:]
+    private var warm: [URL: Tuner] = [:]
     private var warmGeneration = 0
     private var keepWarm = false
     private let resolver = PlaylistResolver()
@@ -327,13 +388,14 @@ final class StreamPlayer {
         itemStatus = nil
         stopClock()
         candidates = []
-        if let p = active {
+        if let t = active {
+            t.onTitle = nil
             // Still browsing? Keep it connected in case you flip back.
-            if keepWarm, let url = activeURL, p.timeControlStatus == .playing {
-                p.volume = 0
-                warm[url] = p
+            if keepWarm, let url = activeURL, t.player.timeControlStatus == .playing {
+                t.player.volume = 0
+                warm[url] = t
             } else {
-                Self.discard(p)
+                t.discard()
             }
         }
         active = nil
@@ -345,19 +407,18 @@ final class StreamPlayer {
         warmGeneration += 1
         let gen = warmGeneration
         keepWarm = !urls.isEmpty
-        for (url, p) in warm where !urls.contains(url) {
-            Self.discard(p)
+        for (url, t) in warm where !urls.contains(url) {
+            t.discard()
             warm[url] = nil
         }
         for url in urls where warm[url] == nil && url != activeURL {
             Task { @MainActor in
                 guard let first = await self.resolver.streams(for: url).first,
                       gen == self.warmGeneration, self.warm[url] == nil, self.activeURL != url else { return }
-                let p = Self.makePlayer()
-                p.volume = 0
-                p.replaceCurrentItem(with: AVPlayerItem(url: first))
-                p.play()
-                self.warm[url] = p
+                let t = Tuner(first)
+                t.player.volume = 0
+                t.player.play()
+                self.warm[url] = t
             }
         }
     }
@@ -374,7 +435,7 @@ final class StreamPlayer {
     private func tryNext(_ gen: Int) {
         guard gen == generation else { return }
         if let failed = active {
-            Self.discard(failed)
+            failed.discard()
             active = nil
         }
         guard !candidates.isEmpty else {
@@ -385,15 +446,16 @@ final class StreamPlayer {
         }
         let url = candidates.removeFirst()
         log("connecting \(url.absoluteString)")
-        let p = Self.makePlayer()
-        p.replaceCurrentItem(with: AVPlayerItem(url: url))
-        attach(p, gen) { [weak self] in self?.tryNext(gen) }
+        attach(Tuner(url), gen) { [weak self] in self?.tryNext(gen) }
     }
 
-    /// Makes `p` the audible player: fades it in as soon as it's playing (now, if it was warm).
-    private func attach(_ p: AVPlayer, _ gen: Int, onFailure: @escaping () -> Void) {
-        active = p
+    /// Makes `t` the audible player: fades it in as soon as it's playing (now, if it was warm).
+    private func attach(_ t: Tuner, _ gen: Int, onFailure: @escaping () -> Void) {
+        active = t
+        let p = t.player
         p.volume = 0
+        t.onTitle = { [weak self] text in self?.onTitle?(text) }
+        if let title = t.title { onTitle?(title) } // a warm stream already said what's on
         itemStatus = p.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             DispatchQueue.main.async {
                 guard let self, gen == self.generation, item.status == .failed else { return }
@@ -401,8 +463,8 @@ final class StreamPlayer {
                 onFailure()
             }
         }
-        // It's on air once its clock moves (a warm one already has). AVPlayer reports "playing"
-        // before any sound arrives when it doesn't wait to buffer, so that isn't enough.
+        // It's on air once its clock moves (a warm one already has); "playing" alone can come
+        // before any sound does.
         stopClock()
         let token = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) {
             [weak self] time in
@@ -430,20 +492,46 @@ final class StreamPlayer {
         rampTimer?.invalidate()
         let start = Date()
         rampTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            guard let self, let p = self.active else { timer.invalidate(); return }
+            guard let self, let p = self.active?.player else { timer.invalidate(); return }
             let t = min(1, Date().timeIntervalSince(start) / 0.6)
             p.volume = self.muted ? 0 : Float(t * t)
             if t >= 1 { timer.invalidate() }
         }
     }
+}
 
-    /// (Turning off automaticallyWaitsToMinimizeStalling would seem faster, but these Icecast
-    /// streams then never start at all. Connecting ahead of time is what makes tuning instant.)
-    private static func makePlayer() -> AVPlayer { AVPlayer() }
+/// One connected stream, listening for the song titles stations put in their streams
+/// ("icy/StreamTitle"). (Turning off automaticallyWaitsToMinimizeStalling would seem faster,
+/// but these Icecast streams then never start at all; connecting ahead of time is what helps.)
+private final class Tuner: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+    let player = AVPlayer()
+    private(set) var title: String?
+    var onTitle: ((String) -> Void)?
 
-    private static func discard(_ p: AVPlayer) {
-        p.pause()
-        p.replaceCurrentItem(with: nil)
+    init(_ url: URL) {
+        super.init()
+        let item = AVPlayerItem(url: url)
+        let output = AVPlayerItemMetadataOutput(identifiers: nil)
+        output.setDelegate(self, queue: .main)
+        item.add(output)
+        player.replaceCurrentItem(with: item)
+    }
+
+    func metadataOutput(_ output: AVPlayerItemMetadataOutput, didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup],
+                        from track: AVPlayerItemTrack?) {
+        for item in groups.flatMap(\.items) where item.identifier?.rawValue == "icy/StreamTitle" {
+            Task { @MainActor in
+                guard let text = try? await item.load(.stringValue), text != self.title else { return }
+                self.title = text
+                self.onTitle?(text)
+            }
+        }
+    }
+
+    func discard() {
+        onTitle = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
     }
 }
 

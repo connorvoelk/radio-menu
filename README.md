@@ -9,25 +9,51 @@ A menu-bar radio for your Mac, inspired by the in-car radio picker in GTA VI. A 
 - **Hold ⌥Tab** to drop the strip down. Swipe left and right with two fingers (or use ← → / A D / Q E) to browse. Let go to keep the station.
 - **Tap ⌥Tab** (or choose *Open* from the menu-bar icon) to keep the strip open. Esc or a click below the strip closes it.
 - Resting on a tile for a moment starts it playing, so you can flip through stations.
+- **Swipe up or down** (or press ↑ ↓) to switch tabs. The tab's station starts playing too, after the same short pause.
 - **Return** turns the selected station on, or off if it's the one playing.
 - **S** turns shuffle on or off. With shuffle on, Spotify stations start on a random song.
-- **Swipe up or down** (or press ↑ ↓) to switch tabs.
 - While the radio is on, your keyboard's **play/pause** key pauses and resumes it, and **⏭ ⏮** change station.
 
-Every key can be changed. Choose **Change Hotkey…** in the menu-bar menu and press the shortcut you want (for example ⌃⌥R, or F5 on its own). The keys used while the strip is open are in settings.
+Every key can be changed in **Settings…** (⌘, from the menu-bar icon). The hotkey can be a key with modifiers (⌃⌥R), a function key on its own (F5), or two or more modifiers on their own (⌃⌘). Holding modifiers on their own needs no extra permission.
 
 ## Tabs
 
 - **Leonida Radio**: the 21 GTA VI music stations (Flash FM, Vice City FM, VCRR, V-Rock and the rest). These are the station playlists Spotify publishes, plus The Vault's from CircoLoco Records. They have the songs only, without DJs or ads, and Spotify adds to them as more of the game's music comes out.
-- **Spotify**: your own playlists, including ones you follow, once you choose **Connect Spotify…** (see below). You can also add any playlist, album or artist link in settings.
-- **Radio**: real radio stations' live web streams, with their logos:
-  - [KEXP](https://www.kexp.org) (Seattle, 90.3 FM), showing the song and artist, or the show and host between songs.
-  - [Dance 89.5](https://www.dance895.org) (Seattle, KNHC, formerly C89.5).
-  - [KALX](https://www.kalx.berkeley.edu) (Berkeley, 90.7 FM).
-
-  Add more in settings. While the strip is open, every station connects quietly in the background, so picking one starts right away instead of after a few seconds of buffering.
+- **Spotify**: your own playlists, including ones you follow, once you connect Spotify (see below). You can also add any playlist, album or artist link in Settings.
+- **Radio**: real radio stations' live web streams, with their logos. It starts with [KEXP](https://www.kexp.org) (Seattle), [Dance 89.5](https://www.dance895.org) (Seattle, KNHC, formerly C89.5) and [KALX](https://www.kalx.berkeley.edu) (Berkeley). Add more in Settings › Radio (see below).
+- **Streams**: YouTube and Twitch live streams, such as [Lofi Girl](https://www.youtube.com/@LofiGirl). Paste a link in Settings › Streams.
 
 Only one thing plays at a time. Picking a radio station pauses Spotify, picking a Spotify station stops the radio, and if Spotify starts playing some other way (say, from its own window), the radio turns off.
+
+Spotify stations pick up where you left them. Switch from a playlist to the radio (or to another playlist) and back, and the same song carries on from the same spot. This is remembered between launches too.
+
+While the strip is open, every radio station connects quietly in the background. Picking one then starts right away instead of after a few seconds of buffering.
+
+## Radio stations
+
+Settings › Radio has:
+
+- **Suggestions**: independent, college and community stations, each checked to play:
+  - College: KXLU, KDVS, WPRB, WHRB, WNYU, WRCT, WMBR, KFJC, WXYC, KZSU, WREK.
+  - Public and community: WFMU, KBCS, KUTX, KCRW Eclectic24, WXPN, The Current, KRCL.
+  - Online: NTS 1 and 2, dublab, Radio Paradise.
+- **Find a station**: searches [Radio Browser](https://www.radio-browser.info), a free directory of more than 50,000 stations.
+- **Add by link**: paste the stream link from a station's "Listen" page. It can be a direct stream or a `.pls` / `.m3u` playlist.
+
+You can reorder, edit and remove stations there too. The edit sheet takes a logo link and a background color for it.
+
+### Song and artist
+
+Each station's tile and macOS's Now Playing show the current song where the station publishes it:
+
+- **KEXP** has its own public playlist feed. It also shows the show and host between songs.
+- **Stations that list their playlist on [Spinitron](https://spinitron.com)**, which many college stations do (KALX, KXLU, KDVS, WPRB and others), show it from there. To set one up, put the station's Spinitron page in *Playlist page* when editing it.
+- **Many other stations** send the song title inside the stream itself, so it shows up without any setup. Dance 89.5, WFMU and Radio Paradise work this way.
+- **Stations that publish neither** show *On Air*.
+
+## Streams
+
+YouTube and Twitch only allow their streams to play in their own player, kept visible. So a stream plays in a small video window in the corner of the screen. You can drag it, resize it, or close it to stop. A channel link (like `youtube.com/@LofiGirl` or `twitch.tv/name`) plays whatever the channel is streaming live. A video link plays that video.
 
 ## Spotify in the background
 
@@ -43,39 +69,28 @@ You register a free Spotify developer app (about two minutes):
 2. Give it any name and description. Add this **Redirect URI** exactly: `http://127.0.0.1:43821/callback`
 3. Under the APIs it will use, tick **Web API** (nothing else is needed).
 4. Save, then copy the app's **Client ID**.
-5. In Radio Menu's menu-bar icon, choose **Connect Spotify…**, paste the Client ID, and approve access in your browser.
+5. In Radio Menu, open **Settings… › Spotify**, paste the Client ID, choose **Connect**, and approve access in your browser.
 
-If you connected before background playback was added, the menu shows **Reconnect Spotify to Play in the Background…**. Choose it once to approve the extra access.
+If you connected before background playback was added, Settings › Spotify shows **Reconnect**. Choose it once to approve the extra access.
 
 Notes:
 
 - Spotify only runs these personal developer apps while the account that owns the app has **Premium**.
 - Radio Menu asks to read your playlists, and to see and control what's playing (to start stations on this Mac).
-- The sign-in is kept in `~/Library/Application Support/Radio Menu/spotify-token.json` (readable only by you). **Disconnect Spotify** deletes it.
+- The sign-in is kept in `~/Library/Application Support/Radio Menu/spotify-token.json` (readable only by you). **Disconnect** deletes it.
 - `docs/icon.png` works as the app icon on the Spotify dashboard.
 
 ## Settings
 
-Choose **Edit Settings…** from the menu-bar icon to open `~/Library/Application Support/Radio Menu/config.json`, then **Reload Settings** after editing. You can change:
+Everything is in the Settings window (⌘, from the menu-bar icon), and changes apply as you make them:
 
-- `hotkey`: for example `"ctrl+option+r"` or `"f5"` (or use **Change Hotkey…**)
-- the keys while the strip is open, each a list: `previousKeys`, `nextKeys` (stations), `previousTabKeys`, `nextTabKeys`, `toggleKeys` (on/off), `shuffleKeys`, `closeKeys`
-- `autoPlayDelay`: seconds resting on a tile before it plays (`0` = only on release or Return)
-- `sources`: which tabs appear and in what order (`leonida`, `spotify`, `radio`)
-- `stations`: the Radio tab
-- `spotifyClientId` and `spotify` (extra Spotify links)
+- **General**: the hotkey, how long to rest on a tile before it plays, shuffle, and which tabs show in what order.
+- **Keys**: the keys used while the strip is open.
+- **Spotify**: connecting, and extra playlist, album or artist links.
+- **Radio**: your stations, suggestions, and the station directory.
+- **Streams**: your YouTube and Twitch streams.
 
-Key names are `a`–`z`, `0`–`9`, `left`, `right`, `up`, `down`, `tab`, `space`, `return`, `escape`, `delete`, `f1`–`f20`, `keypad0`–`keypad9`, `home`, `end`, `pageup`, `pagedown`, and `` ` [ ] , . / ; ' - = ``.
-
-To add a station, put its stream link (a direct stream, or a `.pls` / `.m3u` playlist from the station's "listen" page) in `stations`. Optionally add a logo: `logoBackground` puts it on a solid color, and `logoCrop` uses part of the image (`[x, y, width, height]` as fractions from the top left):
-
-```json
-"stations": [
-  {"name": "KEXP", "frequency": "90.3", "city": "Seattle", "stream": "https://kexp.streamguys1.com/kexp160.aac",
-   "logo": "https://www.kexp.org/static/assets/img/KEXP_ios_safari_152px.png", "logoBackground": "#000000"},
-  {"name": "WFMU", "frequency": "91.1", "city": "Jersey City", "stream": "https://stream0.wfmu.org/freeform-128k"}
-]
-```
+It's all saved in `~/Library/Application Support/Radio Menu/config.json`. You can also edit that file by hand: General has buttons to open it and reload it.
 
 ## Build
 
@@ -86,4 +101,4 @@ open "build/Radio Menu.app"
 
 Requires Xcode / Swift 5.9+ and macOS 14+.
 
-Not affiliated with Rockstar Games, Spotify, KEXP, KNHC or KALX. Station logos are loaded from each station's own website.
+Not affiliated with Rockstar Games, Spotify, YouTube, Twitch, Spinitron, or any of the radio stations. Station logos are loaded from each station's own website.

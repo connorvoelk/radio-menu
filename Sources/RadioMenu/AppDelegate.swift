@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var host: OverlayHostingView!
     private var statusItem: NSStatusItem!
     private var hotKey: HotKey?
+    private var modifierHotKey: ModifierHotKey?
+    private var settings: SettingsModel?
+    private var settingsWindow: NSWindow?
     private var eventMonitor: Any?
     private var dwell: DispatchWorkItem?
     private var pressedAt = Date.distantPast
@@ -66,7 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--tune"), i + 1 < args.count, let n = Int(args[i + 1]) {
             player.muted = args.contains("--mute")
-            if let radio = library.sources.first(where: { $0.id == "radio" }), !radio.channels.isEmpty {
+            let tab = args.firstIndex(of: "--tab").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "radio"
+            if let k = args.firstIndex(of: "--link"), k + 1 < args.count, // test any stream link
+               let channel = WebStream.channels(from: [.init(name: "Test", url: args[k + 1])]).first {
+                player.play(channel)
+            } else if let radio = library.sources.first(where: { $0.id == tab }), !radio.channels.isEmpty {
                 let channel = radio.channels[StripModel.wrap(n, radio.channels.count)]
                 if args.contains("--warm") { // test what opening the strip does: connect first, pick later
                     player.prewarm(radio.channels)
@@ -78,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let j = args.firstIndex(of: "--quit-after"), j + 1 < args.count, let s = Double(args[j + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + s) { NSApp.terminate(nil) }
             }
+        } else if let i = args.firstIndex(of: "--settings-snapshot"), i + 1 < args.count {
+            snapshotSettings(into: URL(fileURLWithPath: args[i + 1]))
         } else {
             // Say hello on launch so it's obvious the app is running.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.show(sticky: true) }
@@ -89,16 +98,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    private func applyConfig() {
-        config = Config.load()
-        keys = KeyBindings(config)
-        hotKey = nil // unregister before re-registering
-        hotKey = HotKey(keyCode: keys.hotKeyCode, modifiers: keys.hotKeyModifiers)
-        hotKey?.onPress = { [weak self] in self?.hotKeyDown() }
-        hotKey?.onRelease = { [weak self] in self?.hotKeyUp() }
+    /// Applies settings: as they change in the Settings window, or re-read from config.json.
+    private func applyConfig(_ new: Config? = nil) {
+        config = new ?? Config.load()
+        let newKeys = KeyBindings(config)
+        let hotkeyChanged = newKeys.hotKeyLabel != keys.hotKeyLabel || (hotKey == nil && modifierHotKey == nil)
+        keys = newKeys
+        if hotkeyChanged { registerHotkey(announceProblems: new != nil) }
         library.configure(config)
         model.sourceIndex = min(model.sourceIndex, max(library.sources.count - 1, 0))
+        if new == nil { settings?.reload(config) }
         log("hotkey \(keys.hotKeyLabel), \(library.sources.map(\.title).joined(separator: " / "))")
+    }
+
+    private func registerHotkey(announceProblems: Bool = false) {
+        hotKey = nil // unregister before re-registering
+        modifierHotKey = nil
+        if let code = keys.hotKeyCode {
+            hotKey = HotKey(keyCode: code, modifiers: keys.hotKeyModifiers)
+            hotKey?.onPress = { [weak self] in self?.hotKeyDown() }
+            hotKey?.onRelease = { [weak self] in self?.hotKeyUp() }
+            if hotKey?.isRegistered == false {
+                log("hotkey \(keys.hotKeyLabel) is taken")
+                if announceProblems {
+                    showAlert("\(keys.hotKeyLabel) is already taken",
+                              "macOS or another app uses that shortcut. Pick another in Settings.")
+                }
+            }
+        } else {
+            modifierHotKey = ModifierHotKey(flags: keys.hotKeyFlags)
+            modifierHotKey?.onPress = { [weak self] in self?.hotKeyDown() }
+            modifierHotKey?.onRelease = { [weak self] in self?.hotKeyUp() }
+        }
+    }
+
+    /// While Settings records a new hotkey, the current one is switched off so it can be pressed.
+    private func pauseHotkey(_ paused: Bool) {
+        if paused {
+            hotKey = nil
+            modifierHotKey = nil
+        } else {
+            registerHotkey()
+        }
     }
 
     // MARK: Setup
@@ -184,17 +225,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         off.isEnabled = player.current != nil
         menu.addItem(off)
         menu.addItem(.separator())
-        if library.spotifyAccount.isConnected {
-            if !library.spotifyAccount.canControlPlayback {
-                menu.addItem(item("Reconnect Spotify to Play in the Background…", #selector(connectSpotify)))
-            }
-            menu.addItem(item("Disconnect Spotify", #selector(disconnectSpotify)))
-        } else {
-            menu.addItem(item("Connect Spotify…", #selector(connectSpotify)))
-        }
-        menu.addItem(item("Change Hotkey (\(keys.hotKeyLabel))…", #selector(changeHotkey)))
-        menu.addItem(item("Edit Settings…", #selector(editSettings)))
-        menu.addItem(item("Reload Settings", #selector(reloadSettings)))
+        let settingsItem = item("Settings…", #selector(openSettings))
+        settingsItem.keyEquivalent = ","
+        menu.addItem(settingsItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Radio Menu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
@@ -207,86 +240,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openFromMenu() { DispatchQueue.main.async { self.show(sticky: true) } }
     @objc private func turnOffFromMenu() { player.turnOff() }
-    @objc private func editSettings() { NSWorkspace.shared.open(Config.url) }
-    @objc private func reloadSettings() { applyConfig() }
 
-    // MARK: Hotkey recorder
+    // MARK: Settings
 
-    /// Records a new hotkey: press it while the dialog is up, then Save.
-    @objc private func changeHotkey() {
+    @objc private func openSettings() {
         hide()
-        hotKey = nil // so pressing the current shortcut doesn't open the strip
-        let alert = NSAlert()
-        alert.messageText = "Change Hotkey"
-        alert.informativeText = """
-        Press the shortcut you'll hold to open Radio Menu, then click Save.
-
-        Use a key with ⌃, ⌥, ⇧ or ⌘ (like ⌃⌥R), or a function key on its own (like F5).
-        """
-        let shown = NSTextField(labelWithString: keys.hotKeyLabel)
-        shown.font = .systemFont(ofSize: 30, weight: .semibold)
-        shown.alignment = .center
-        shown.frame = NSRect(x: 0, y: 0, width: 260, height: 42)
-        alert.accessoryView = shown
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        var recorded: String?
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let mods = event.modifierFlags.intersection([.control, .option, .shift, .command])
-            if mods.isEmpty && event.keyCode == UInt16(kVK_Escape) { return event } // Esc cancels
-            guard let name = KeyBindings.name(for: Int(event.keyCode)) else { NSSound.beep(); return nil }
-            let functionKey = name.hasPrefix("f") && Int(name.dropFirst()) != nil
-            guard !mods.isEmpty || functionKey else {
-                NSSound.beep() // a plain letter would stop you typing it anywhere else
-                shown.stringValue = "Add ⌃ ⌥ ⇧ or ⌘"
-                return nil
-            }
-            var parts: [String] = []
-            if mods.contains(.control) { parts.append("ctrl") }
-            if mods.contains(.option) { parts.append("option") }
-            if mods.contains(.shift) { parts.append("shift") }
-            if mods.contains(.command) { parts.append("cmd") }
-            let spec = (parts + [name]).joined(separator: "+")
-            recorded = spec
-            shown.stringValue = KeyBindings.parseHotkey(spec)?.2 ?? spec
-            return nil
+        if let settings {
+            settings.reload(config)
+        } else {
+            let m = SettingsModel(config: config, library: library, player: player)
+            m.apply = { [weak self] c in self?.applyConfig(c) }
+            m.connectSpotify = { [weak self] in self?.connectSpotify() }
+            m.disconnectSpotify = { [weak self] in self?.disconnectSpotify() }
+            m.setRecording = { [weak self] on in self?.pauseHotkey(on) }
+            m.reloadFromFile = { [weak self] in self?.applyConfig() }
+            settings = m
+        }
+        if settingsWindow == nil, let settings {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: settings)))
+            w.title = "Radio Menu Settings"
+            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.center()
+            w.setFrameAutosaveName("Radio Menu Settings")
+            settingsWindow = w
         }
         NSApp.activate()
-        let response = alert.runModal()
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        if response == .alertFirstButtonReturn, let spec = recorded {
-            do {
-                try Config.set("hotkey", to: spec)
-            } catch {
-                showAlert("Couldn't save the hotkey", error.localizedDescription)
-            }
-        }
-        applyConfig()
-        if hotKey?.isRegistered == false {
-            showAlert("\(keys.hotKeyLabel) is already taken",
-                      "macOS or another app uses that shortcut. Choose Change Hotkey… in the menu bar to pick another.")
-        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: Spotify sign-in
 
+    /// Test hook: opens Settings and saves a picture of each pane, then quits.
+    private func snapshotSettings(into folder: URL) {
+        openSettings()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func shoot(_ tab: Int) {
+            guard tab < 5 else { NSApp.terminate(nil); return }
+            settings?.tab = tab
+            DispatchQueue.main.asyncAfter(deadline: .now() + (tab == 3 ? 4 : 1.5)) { // Radio loads logos
+                if let view = self.settingsWindow?.contentView?.superview,
+                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?
+                        .write(to: folder.appendingPathComponent("settings-\(tab).png"))
+                }
+                shoot(tab + 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { shoot(0) }
+    }
+
     @objc private func connectSpotify() {
         hide()
-        if config.spotifyClientId.trimmingCharacters(in: .whitespaces).isEmpty {
-            guard let id = askForClientID() else { return }
-            do {
-                try Config.setSpotifyClientID(id)
-            } catch {
-                showAlert("Couldn't save the Client ID", error.localizedDescription)
-                return
-            }
-            applyConfig()
+        guard !config.spotifyClientId.trimmingCharacters(in: .whitespaces).isEmpty else {
+            openSettings() // the Client ID goes in Settings › Spotify
+            return
         }
         Task { @MainActor in
             do {
                 try await self.library.spotifyAccount.connect()
                 self.library.refreshSpotify()
-                self.show(sticky: true, on: "spotify")
+                self.settings?.refresh()
+                if self.settingsWindow?.isVisible != true { self.show(sticky: true, on: "spotify") }
             } catch {
                 log("spotify: \(error.localizedDescription)")
                 self.showAlert("Couldn't connect Spotify", error.localizedDescription)
@@ -297,44 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func disconnectSpotify() {
         library.spotifyAccount.disconnect()
         library.refreshSpotify()
-    }
-
-    /// Asks for the Client ID of the user's Spotify developer app. Nil if cancelled.
-    private func askForClientID() -> String? {
-        var typed = ""
-        var problem = ""
-        while true {
-            let alert = NSAlert()
-            alert.messageText = "Connect Spotify"
-            alert.informativeText = """
-            \(problem)Paste the Client ID of your Spotify developer app.
-
-            To make one, click Open Dashboard, choose Create app, tick Web API, and add this Redirect URI:
-            \(SpotifyAccount.redirectURI)
-
-            Spotify only runs developer apps while the account that owns them has Premium.
-            """
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-            field.placeholderString = "Client ID"
-            field.stringValue = typed
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Connect")
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Open Dashboard")
-            alert.window.initialFirstResponder = field
-            NSApp.activate()
-            let response = alert.runModal()
-            typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            switch response {
-            case .alertFirstButtonReturn:
-                if typed.range(of: "^[0-9a-zA-Z]{32}$", options: .regularExpression) != nil { return typed }
-                problem = "That doesn't look like a Client ID (32 letters and numbers).\n\n"
-            case .alertThirdButtonReturn:
-                NSWorkspace.shared.open(SpotifyAccount.dashboardURL)
-            default:
-                return nil
-            }
-        }
+        settings?.refresh()
     }
 
     private func showAlert(_ title: String, _ message: String) {
@@ -449,6 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let src = library.sources[s]
         let p = player.current.flatMap { src.channels.firstIndex(of: $0) } ?? model.remembered[src.id] ?? 0
         model.jump(source: s, position: p)
+        scheduleAutoPlay() // changing tab tunes in too, after the same pause as browsing
     }
 
     private func rememberPosition() {

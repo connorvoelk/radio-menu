@@ -182,24 +182,61 @@ final class SpotifyAccount {
     /// Starts `uri` (playlist / album / artist) on this Mac's Spotify app.
     /// `offset` picks the starting song; `waitForDevice` allows for Spotify having just launched.
     @MainActor
-    func play(_ uri: String, shuffle: Bool, offset: Int?, waitForDevice: Bool) async throws {
+    /// Where a playlist was left: the song and how far into it.
+    struct Position: Codable {
+        let track: String
+        let ms: Int
+    }
+
+    /// Starts a playlist on this Mac: from `resume` if given, else from song number `offset`.
+    func play(_ uri: String, shuffle: Bool, offset: Int?, resume: Position?, waitForDevice: Bool) async throws {
         var device = try await thisMac(wait: waitForDevice)
-        var body: [String: Any] = ["context_uri": uri]
-        if let offset { body["offset"] = ["position": offset] }
-        var status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body)
+        func body(resuming: Bool) -> [String: Any] {
+            var b: [String: Any] = ["context_uri": uri]
+            if resuming, let resume {
+                b["offset"] = ["uri": resume.track]
+                b["position_ms"] = resume.ms
+            } else if let offset {
+                b["offset"] = ["position": offset]
+            }
+            return b
+        }
+        var status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body(resuming: true))
         if status == 404 { // device went away (Spotify restarted): look it up again
             deviceID = nil
             device = try await thisMac(wait: true)
-            status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body)
+            status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body(resuming: true))
+        }
+        if !(200..<300).contains(status), resume != nil { // that song may have left the playlist
+            status = try await send("PUT", "me/player/play", query: ["device_id": device], body: body(resuming: false))
         }
         guard (200..<300).contains(status) else { throw Failure.server("Spotify playback error (HTTP \(status))") }
-        // Shuffle after starting: the random first song is already picked, this shuffles the rest.
+        // Shuffle after starting: the first song is already picked, this shuffles the rest.
         _ = try? await send("PUT", "me/player/shuffle",
                             query: ["state": shuffle ? "true" : "false", "device_id": device])
     }
 
-    /// The Spotify Connect id of the Spotify app on this Mac.
-    @MainActor
+    /// What's playing right now: the playlist (context), the song, and how far into it.
+    func playback() async throws -> (context: String?, position: Position?)? {
+        let (status, data) = try await raw("me/player")
+        guard status == 200, let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let context = (json["context"] as? [String: Any])?["uri"] as? String
+        guard let track = (json["item"] as? [String: Any])?["uri"] as? String else { return (context, nil) }
+        return (context, Position(track: track, ms: json["progress_ms"] as? Int ?? 0))
+    }
+
+    private func raw(_ path: String, retried: Bool = false) async throws -> (Int, Data) {
+        var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/\(path)")!)
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401, !retried {
+            accessToken = nil
+            return try await raw(path, retried: true)
+        }
+        return (status, data)
+    }
+
     private func thisMac(wait: Bool) async throws -> String {
         if let deviceID { return deviceID }
         // Spotify names this Mac's device after the computer name (Host.current() can stall on DNS).
