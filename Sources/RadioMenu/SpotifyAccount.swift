@@ -245,7 +245,7 @@ final class SpotifyAccount {
 /// All of its state lives on `queue`.
 final class CallbackServer: @unchecked Sendable {
     private let port: UInt16
-    private let queue = DispatchQueue(label: "radiowheel.spotify-login")
+    private let queue = DispatchQueue(label: "radiomenu.spotify-login")
     private var listener: NWListener?
     private var continuation: CheckedContinuation<[String: String], Error>?
 
@@ -312,7 +312,7 @@ final class CallbackServer: @unchecked Sendable {
             for item in url.queryItems ?? [] { params[item.name] = item.value ?? "" }
             Self.reply(connection, status: "200 OK",
                        message: params["code"] != nil
-                           ? "Radio Wheel is connected to Spotify. You can close this tab."
+                           ? "Radio Menu is connected to Spotify. You can close this tab."
                            : "Spotify sign-in didn't finish. You can close this tab and try again.")
             self.finish(.success(params))
         }
@@ -320,7 +320,7 @@ final class CallbackServer: @unchecked Sendable {
 
     private static func reply(_ connection: NWConnection, status: String, message: String) {
         let body = """
-        <!doctype html><meta charset="utf-8"><title>Radio Wheel</title>
+        <!doctype html><meta charset="utf-8"><title>Radio Menu</title>
         <body style="margin:0;height:100vh;display:grid;place-items:center;background:#111;color:#fff;
         font:600 20px -apple-system,system-ui,sans-serif">\(message)</body>
         """

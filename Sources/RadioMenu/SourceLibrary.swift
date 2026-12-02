@@ -1,6 +1,6 @@
 import AppKit
 
-/// The tabs (Radio / Live Radio / Apple Music / Spotify) and the tiles in each.
+/// The tabs (Leonida Radio / Spotify / Radio) and the tiles in each.
 final class SourceLibrary: ObservableObject {
     struct Source: Identifiable {
         let id: String
@@ -8,7 +8,6 @@ final class SourceLibrary: ObservableObject {
         var channels: [Channel]
         /// Shown in place of tiles when there are none.
         var status: String?
-        var loaded = false
     }
 
     @Published var sources: [Source] = []
@@ -27,41 +26,35 @@ final class SourceLibrary: ObservableObject {
         spotifyError = nil
         sources = config.sources.compactMap { kind -> Source? in
             switch kind.lowercased().filter({ $0.isLetter || $0.isNumber }) {
-            case "radio", "gta", "gtavi", "gta6":
+            case "leonida", "leonidaradio", "gta", "gtavi", "gta6":
                 guard Spotify.isInstalled else {
-                    return Source(id: "radio", title: "RADIO", channels: [],
-                                  status: "THE GTA VI STATIONS PLAY IN SPOTIFY. INSTALL THE SPOTIFY APP", loaded: true)
+                    return Source(id: "leonida", title: "LEONIDA RADIO", channels: [],
+                                  status: "THE GTA VI STATIONS PLAY IN SPOTIFY. INSTALL THE SPOTIFY APP")
                 }
-                return Source(id: "radio", title: "RADIO", channels: GTAStations.all, loaded: true)
-            case "live", "liveradio", "somafm":
-                return Source(id: "live", title: "LIVE RADIO", channels: RadioStations.all, loaded: true)
-            case "applemusic", "music":
-                return Source(id: "applemusic", title: "APPLE MUSIC", channels: [], status: "LOADING YOUR PLAYLISTS…")
+                return Source(id: "leonida", title: "LEONIDA RADIO", channels: GTAStations.all)
+            case "radio", "live", "liveradio":
+                let stations = LiveStations.channels(from: config.stations)
+                return Source(id: "radio", title: "RADIO", channels: stations,
+                              status: stations.isEmpty ? "ADD STATIONS IN SETTINGS" : nil)
             case "spotify":
                 guard Spotify.isInstalled else {
-                    return Source(id: "spotify", title: "SPOTIFY", channels: [], status: "SPOTIFY APP NOT INSTALLED", loaded: true)
+                    return Source(id: "spotify", title: "SPOTIFY", channels: [], status: "SPOTIFY APP NOT INSTALLED")
                 }
-                return Source(id: "spotify", title: "SPOTIFY", channels: [], loaded: true)
+                return Source(id: "spotify", title: "SPOTIFY", channels: [])
             default:
                 log("unknown source \"\(kind)\" in config")
                 return nil
             }
         }
         if sources.isEmpty {
-            sources = [Source(id: "live", title: "LIVE RADIO", channels: RadioStations.all, loaded: true)]
+            sources = [Source(id: "radio", title: "RADIO", channels: LiveStations.channels(from: config.stations))]
         }
         // Covers and titles for Spotify links are public lookups, so fetch them up front.
-        if let radio = sources.first(where: { $0.id == "radio" }) { loadCovers(radio.channels, rename: false) }
+        if let leonida = sources.first(where: { $0.id == "leonida" }) { loadCovers(leonida.channels, rename: false) }
         if sources.contains(where: { $0.id == "spotify" }) && Spotify.isInstalled {
             loadCovers(spotifyLinks, rename: true)
             refreshSpotify()
         }
-    }
-
-    /// Called when a tab is shown. Apple Music loads lazily because asking it launches Music.
-    func activate(_ index: Int) {
-        guard sources.indices.contains(index), !sources[index].loaded else { return }
-        if sources[index].id == "applemusic" { loadAppleMusic() }
     }
 
     private func update(_ id: String, _ change: (inout Source) -> Void) {
@@ -145,32 +138,6 @@ final class SourceLibrary: ObservableObject {
                     self.composeSpotify()
                 }
                 if let image = info.image { self.artwork[ch.id] = image }
-            }
-        }
-    }
-
-    // MARK: Apple Music
-
-    private func loadAppleMusic() {
-        update("applemusic") { $0.loaded = true; $0.status = "LOADING YOUR PLAYLISTS…" }
-        Task { @MainActor in
-            switch await AppleMusic.playlists() {
-            case .success(let list):
-                self.update("applemusic") {
-                    $0.channels = list
-                    $0.status = list.isEmpty ? "NO PLAYLISTS IN MUSIC YET" : nil
-                }
-                for ch in list {
-                    guard case .appleMusic(let pid) = ch.target, let img = await AppleMusic.artwork(for: pid) else { continue }
-                    self.artwork[ch.id] = img
-                }
-            case .failure(let f):
-                self.update("applemusic") {
-                    $0.loaded = false
-                    $0.status = f.isPermissionDenied
-                        ? "ALLOW ACCESS: SYSTEM SETTINGS › PRIVACY & SECURITY › AUTOMATION"
-                        : "COULDN'T READ MUSIC (\(f.code))"
-                }
             }
         }
     }

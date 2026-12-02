@@ -5,11 +5,9 @@ enum AppleScript {
     struct Failure: Error {
         let code: Int
         let message: String
-        /// The user hasn't allowed (or has denied) Automation access.
-        var isPermissionDenied: Bool { code == -1743 }
     }
 
-    private static let queue = DispatchQueue(label: "radiowheel.applescript")
+    private static let queue = DispatchQueue(label: "radiomenu.applescript")
 
     static func run(_ source: String) async -> Result<NSAppleEventDescriptor, Failure> {
         await withCheckedContinuation { continuation in
@@ -53,68 +51,16 @@ enum AppleScript {
     }
 }
 
-/// Apple Music via the Music app's AppleScript dictionary.
-enum AppleMusic {
-    static func playlists() async -> Result<[Channel], AppleScript.Failure> {
-        let script = """
-        tell application "Music"
-            set out to {}
-            repeat with p in (every user playlist whose special kind is none)
-                try
-                    set n to count of tracks of p
-                    if n > 0 then set end of out to (persistent ID of p) & tab & (name of p) & tab & (n as text)
-                end try
-            end repeat
-        end tell
-        set AppleScript's text item delimiters to linefeed
-        return out as text
-        """
-        switch await AppleScript.run(script) {
-        case .failure(let f):
-            return .failure(f)
-        case .success(let d):
-            let lines = (d.stringValue ?? "").split(whereSeparator: \.isNewline)
-            return .success(lines.compactMap { line in
-                let parts = line.components(separatedBy: "\t")
-                guard parts.count >= 3 else { return nil }
-                let name = parts[1]
-                return Channel(id: "music:\(parts[0])", name: name, detail: "Playlist · \(parts[2]) songs",
-                               callsign: Channel.initials(name), caption: "", colors: Channel.palette(for: name),
-                               target: .appleMusic(playlistID: parts[0]))
-            })
-        }
-    }
-
-    /// Cover art of the playlist's first track, if Music has it.
-    static func artwork(for id: String) async -> NSImage? {
-        let script = """
-        tell application "Music"
-            try
-                set t to track 1 of (first user playlist whose persistent ID is "\(AppleScript.safe(id))")
-                if (count of artworks of t) > 0 then return raw data of artwork 1 of t
-            end try
-        end tell
-        return ""
-        """
-        guard case .success(let d) = await AppleScript.run(script) else { return nil }
-        return NSImage(data: d.data)
-    }
-
-    static func play(_ id: String) async {
-        _ = await AppleScript.run("""
-        tell application "Music" to play (first user playlist whose persistent ID is "\(AppleScript.safe(id))")
-        """)
-    }
-
-    static func pause() async {
-        _ = await AppleScript.run("if application \"Music\" is running then tell application \"Music\" to pause")
-    }
-}
-
 /// Spotify: playback through the desktop app's AppleScript, titles and covers from public oEmbed.
 enum Spotify {
+    private static let bundleID = "com.spotify.client"
+
     static var isInstalled: Bool {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
+    }
+
+    private static var runningApp: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
     }
 
     static func channels(from links: [String]) -> [Channel] {
@@ -164,15 +110,62 @@ enum Spotify {
         return Info(title: title, image: image)
     }
 
-    static func play(_ uri: String) async {
+    /// Plays a playlist (or album / artist) in the Spotify app, keeping its window out of the way.
+    /// With `shuffle`, Spotify's shuffle is turned on and playback starts on a random song.
+    static func play(_ uri: String, shuffle: Bool) async {
         guard isInstalled else { return }
-        _ = await AppleScript.run("""
-        if application "Spotify" is not running then
-            tell application "Spotify" to launch
-            delay 3
-        end if
-        tell application "Spotify" to play track "\(AppleScript.safe(uri))"
+        let (wasRunning, wasFront) = await MainActor.run { (runningApp != nil, runningApp?.isActive == true) }
+        if !wasRunning { await launchInBackground() }
+        let id = AppleScript.safe(uri)
+        // Spotify always starts a playlist from its first song, even with shuffle on, so for a
+        // random start: start it paused, skip once (shuffle picks the next song at random), play.
+        _ = await AppleScript.run(shuffle ? """
+        tell application "Spotify"
+            set shuffling to true
+            play track "\(id)"
+            pause
+            delay 0.4
+            next track
+            play
+        end tell
+        """ : """
+        tell application "Spotify"
+            set shuffling to false
+            play track "\(id)"
+        end tell
         """)
+        if !wasFront { await keepInBackground(hideAnyway: !wasRunning) }
+    }
+
+    /// Turns Spotify's own shuffle on or off for what's playing now.
+    static func setShuffle(_ on: Bool) async {
+        guard isInstalled else { return }
+        _ = await AppleScript.run(
+            "if application \"Spotify\" is running then tell application \"Spotify\" to set shuffling to \(on)")
+    }
+
+    /// Starts Spotify hidden and waits until it can take commands.
+    private static func launchInBackground() async {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.hides = true
+        _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+    }
+
+    /// Spotify brings its window forward when told to play something; hide it again so
+    /// whatever you were doing keeps the screen. Watches for a moment because it can come up late.
+    @MainActor
+    private static func keepInBackground(hideAnyway: Bool) async {
+        for _ in 0..<20 {
+            if let app = runningApp, app.isActive {
+                app.hide()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if hideAnyway, let app = runningApp, !app.isHidden { app.hide() }
     }
 
     static func pause() async {

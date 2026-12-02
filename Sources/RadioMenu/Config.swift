@@ -1,14 +1,17 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// User settings, read from ~/Library/Application Support/Radio Wheel/config.json.
+/// User settings, read from ~/Library/Application Support/Radio Menu/config.json.
 struct Config: Decodable {
     var hotkey = "option+tab"
     var previousKeys = ["left", "a", "q"]
     var nextKeys = ["right", "d", "e"]
+    var shuffleKeys = ["s"]
     /// Seconds resting on a tile before it starts playing. 0 = only on release / Return.
     var autoPlayDelay = 0.6
-    var sources = ["radio", "live", "applemusic", "spotify"]
+    var sources = ["leonida", "spotify", "radio"]
+    /// Real stations for the Radio tab.
+    var stations = LiveStations.defaults
     /// Client ID of your app at developer.spotify.com/dashboard; lets the Spotify tab list your playlists.
     var spotifyClientId = ""
     /// Extra Spotify links to show in the Spotify tab.
@@ -22,18 +25,20 @@ struct Config: Decodable {
         hotkey = try c.decodeIfPresent(String.self, forKey: .hotkey) ?? d.hotkey
         previousKeys = try c.decodeIfPresent([String].self, forKey: .previousKeys) ?? d.previousKeys
         nextKeys = try c.decodeIfPresent([String].self, forKey: .nextKeys) ?? d.nextKeys
+        shuffleKeys = try c.decodeIfPresent([String].self, forKey: .shuffleKeys) ?? d.shuffleKeys
         autoPlayDelay = try c.decodeIfPresent(Double.self, forKey: .autoPlayDelay) ?? d.autoPlayDelay
         sources = try c.decodeIfPresent([String].self, forKey: .sources) ?? d.sources
+        stations = try c.decodeIfPresent([LiveStations.Entry].self, forKey: .stations) ?? d.stations
         spotifyClientId = try c.decodeIfPresent(String.self, forKey: .spotifyClientId) ?? d.spotifyClientId
         spotify = try c.decodeIfPresent([String].self, forKey: .spotify) ?? d.spotify
     }
 
     private enum CodingKeys: String, CodingKey {
-        case hotkey, previousKeys, nextKeys, autoPlayDelay, sources, spotifyClientId, spotify
+        case hotkey, previousKeys, nextKeys, shuffleKeys, autoPlayDelay, sources, stations, spotifyClientId, spotify
     }
 
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Radio Wheel/config.json")
+        .appendingPathComponent("Radio Menu/config.json")
 
     static func load() -> Config {
         if !FileManager.default.fileExists(atPath: url.path) {
@@ -70,11 +75,15 @@ struct Config: Decodable {
       "hotkey": "option+tab",
       "previousKeys": ["left", "a", "q"],
       "nextKeys": ["right", "d", "e"],
+      "shuffleKeys": ["s"],
       "autoPlayDelay": 0.6,
-      "sources": ["radio", "live", "applemusic", "spotify"],
+      "sources": ["leonida", "spotify", "radio"],
+      "stations": [
+        {"name": "KEXP", "frequency": "90.3", "city": "Seattle", "stream": "https://kexp.streamguys1.com/kexp160.aac"}
+      ],
       "spotifyClientId": "",
       "spotify": [],
-      "_help": "Hold the hotkey to open, release to tune; tap it to keep the strip open. Key names: a-z, 0-9, left, right, up, down, tab, space, return, escape, delete, f1-f12, and ` [ ] , . / ; ' - =. Hotkey modifiers: cmd, option, ctrl, shift. Tabs (sources), in any order: radio (the GTA VI stations, played in Spotify), live (internet radio), applemusic, spotify. spotifyClientId: from developer.spotify.com/dashboard (or use Connect Spotify… in the menu) so the Spotify tab shows your playlists. spotify: extra playlist/album/artist links for the Spotify tab (Share > Copy link). Use Reload Settings in the menu bar after editing."
+      "_help": "Hold the hotkey to open, release to tune; tap it to keep the strip open. Return turns the selected station on or off. Key names: a-z, 0-9, left, right, up, down, tab, space, return, escape, delete, f1-f12, and ` [ ] , . / ; ' - =. Hotkey modifiers: cmd, option, ctrl, shift. Tabs (sources), in any order: leonida (the GTA VI stations, played in Spotify), spotify (your playlists), radio (real stations). stations: the Radio tab, each with a name and a stream link (a direct stream, .pls or .m3u), plus optional frequency and city. spotifyClientId: from developer.spotify.com/dashboard (or use Connect Spotify… in the menu) so the Spotify tab shows your playlists. spotify: extra playlist/album/artist links for the Spotify tab (Share > Copy link). Use Reload Settings in the menu bar after editing."
     }
 
     """
@@ -87,8 +96,10 @@ struct KeyBindings {
     var hotKeyLabel = "⌥⇥"
     var previous: Set<UInt16> = [UInt16(kVK_LeftArrow)]
     var next: Set<UInt16> = [UInt16(kVK_RightArrow)]
+    var shuffle: Set<UInt16> = [UInt16(kVK_ANSI_S)]
     var previousLabel = "←"
     var nextLabel = "→"
+    var shuffleLabel = "S"
 
     init(_ config: Config) {
         if let hk = Self.parseHotkey(config.hotkey) {
@@ -100,6 +111,8 @@ struct KeyBindings {
         let nxt = config.nextKeys.compactMap { Self.codes[$0.lowercased()] }
         if !prev.isEmpty { previous = Set(prev.map(UInt16.init)); previousLabel = Self.glyph(config.previousKeys[0]) }
         if !nxt.isEmpty { next = Set(nxt.map(UInt16.init)); nextLabel = Self.glyph(config.nextKeys[0]) }
+        let shuf = config.shuffleKeys.compactMap { Self.codes[$0.lowercased()] }
+        if !shuf.isEmpty { shuffle = Set(shuf.map(UInt16.init)); shuffleLabel = Self.glyph(config.shuffleKeys[0]) }
     }
 
     static func parseHotkey(_ spec: String) -> (Int, Int, String)? {

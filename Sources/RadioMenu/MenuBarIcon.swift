@@ -14,7 +14,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Radio Wheel"
+        image.accessibilityDescription = "Radio Menu"
         return image
     }
 

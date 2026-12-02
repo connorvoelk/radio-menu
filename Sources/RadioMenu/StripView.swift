@@ -10,6 +10,7 @@ struct StripView: View {
     var topInset: CGFloat
     var previousKey: String
     var nextKey: String
+    var shuffleKey: String = "S"
     var onTapTile: (Int) -> Void = { _ in }
     var onTapOutside: () -> Void = {}
 
@@ -126,12 +127,27 @@ struct StripView: View {
 
     // MARK: Pieces
 
+    /// Return toggles the selected station; the shuffle key toggles shuffle (Spotify stations only).
     private var actionPrompt: some View {
-        HStack(spacing: 8) {
-            KeyCap(text: player.current == nil ? "↩" : "⌫")
-            Text(player.current == nil ? "TURN ON" : "TURN OFF")
-                .font(.system(size: 15, weight: .bold).width(.condensed))
+        let onAir = selected != nil && selected == player.current
+        let canShuffle: Bool = {
+            if case .spotify = selected?.target { return true }
+            return false
+        }()
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                KeyCap(text: "↩")
+                Text(onAir ? "TURN OFF" : "TURN ON")
+            }
+            HStack(spacing: 8) {
+                KeyCap(text: shuffleKey)
+                Image(systemName: "shuffle")
+                    .font(.system(size: 12, weight: .heavy))
+                Text(player.shuffle ? "SHUFFLE ON" : "SHUFFLE OFF")
+            }
+            .opacity(canShuffle ? (player.shuffle ? 1 : 0.6) : 0.3)
         }
+        .font(.system(size: 15, weight: .bold).width(.condensed))
     }
 
     private var positionBar: some View {

@@ -2,8 +2,7 @@ import SwiftUI
 
 /// What a tile actually plays.
 enum PlayTarget: Equatable {
-    case stream(playlist: URL, feed: String)   // SomaFM .pls + its song feed id
-    case appleMusic(playlistID: String)        // Music.app persistent ID
+    case stream(url: URL, feed: NowPlayingFeed?) // a radio station's web stream
     case spotify(uri: String)                  // spotify:playlist:…
 }
 
@@ -43,40 +42,6 @@ struct Channel: Identifiable, Equatable {
         let words = name.split { !$0.isLetter && !$0.isNumber }
         let letters = words.prefix(3).compactMap(\.first)
         return letters.isEmpty ? "♪" : String(letters).uppercased()
-    }
-}
-
-/// The Live Radio tab: made-up station brands over SomaFM's free, listener-supported streams.
-enum RadioStations {
-    static let all: [Channel] = [
-        station("tide", "Low Tide FM", "98.1", "TIDE", "Downtempo & ambient", "Groove Salad", "groovesalad256",
-                Channel.rgb(0, 210, 200), Channel.rgb(10, 80, 130)),
-        station("rewind", "Rewind 80", "88.0", "RW80", "Synthpop & new wave", "Underground 80s", "u80s256",
-                Channel.rgb(255, 60, 170), Channel.rgb(90, 30, 160)),
-        station("hurricane", "Hurricane Sound", "101.9", "HRCN", "Reggae & dub", "Heavyweight Reggae", "reggae256",
-                Channel.rgb(80, 220, 90), Channel.rgb(200, 160, 20)),
-        station("swamp", "Swampland Radio", "92.3", "SWMP", "Americana & outlaw country", "Boot Liquor", "bootliquor320",
-                Channel.rgb(255, 140, 40), Channel.rgb(110, 55, 20)),
-        station("nite", "Night Shift", "94.7", "NITE", "Instrumental hip-hop", "Fluid", "fluid",
-                Channel.rgb(120, 110, 255), Channel.rgb(30, 20, 90)),
-        station("velvet", "The Velvet Room", "107.5", "VLVT", "Spy lounge & exotica", "Secret Agent", "secretagent",
-                Channel.rgb(235, 40, 70), Channel.rgb(90, 10, 40)),
-        station("overdrive", "Overdrive", "66.6", "OVR", "Metal", "Metal Detector", "metal",
-                Channel.rgb(255, 70, 30), Channel.rgb(35, 35, 40)),
-        station("blue", "Blue Hour", "89.3", "BLUE", "Jazz", "Sonic Universe", "sonicuniverse256",
-                Channel.rgb(60, 160, 255), Channel.rgb(15, 40, 120)),
-        station("pixel", "Pixel Pop", "103.3", "PXL", "Electropop & indie", "PopTron", "poptron",
-                Channel.rgb(255, 215, 40), Channel.rgb(240, 60, 150)),
-    ]
-
-    private static func station(_ id: String, _ name: String, _ freq: String, _ call: String,
-                                _ genre: String, _ somaName: String, _ pls: String,
-                                _ a: Color, _ b: Color) -> Channel {
-        var feed = pls
-        while feed.last?.isNumber == true { feed.removeLast() }
-        return Channel(id: "radio:\(id)", name: name, detail: "\(genre) · SomaFM \(somaName)",
-                       callsign: call, caption: freq, colors: [a, b],
-                       target: .stream(playlist: URL(string: "https://api.somafm.com/\(pls).pls")!, feed: feed))
     }
 }
 

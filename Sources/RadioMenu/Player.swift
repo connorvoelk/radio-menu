@@ -6,12 +6,14 @@ func log(_ message: String) {
     fflush(stdout)
 }
 
-/// Plays whichever tile was picked: a radio stream in-app, or a playlist in Music/Spotify.
+/// Plays whichever tile was picked: a radio stream in-app, or a playlist in Spotify.
 final class Player: ObservableObject {
     @Published private(set) var current: Channel?
     @Published private(set) var songTitle: String?
     @Published private(set) var songArtist: String?
     @Published private(set) var buffering = false
+    /// Spotify stations start on a random song and keep shuffling. Remembered between launches.
+    @Published private(set) var shuffle = UserDefaults.standard.object(forKey: "shuffle") as? Bool ?? true
     /// Test mode: run everything silently.
     var muted = false { didSet { stream.muted = muted } }
 
@@ -28,8 +30,6 @@ final class Player: ObservableObject {
         }
     }
 
-    func prefetch() { stream.prefetch(RadioStations.all) }
-
     func play(_ channel: Channel) {
         guard channel != current else { return }
         let previous = current
@@ -45,28 +45,29 @@ final class Player: ObservableObject {
         if case .stream = previous?.target { stream.stop() }
 
         switch channel.target {
-        case .stream(let playlist, let feed):
+        case .stream(let url, let feed):
             Task { await self.pauseApp(previous, unlessSameAs: channel) }
-            stream.play(playlist: playlist)
-            poll(gen, every: 20) { await SongFeed.current(feed) }
-        case .appleMusic(let id):
-            Task { @MainActor in
-                await self.pauseApp(previous, unlessSameAs: channel)
-                guard gen == self.generation else { return }
-                await AppleMusic.play(id)
-                guard gen == self.generation else { return } // flipped to another station meanwhile
-                self.started()
-                self.poll(gen, every: 4) { await AppleScript.nowPlaying(app: "Music") }
-            }
+            stream.play(url)
+            if let feed { poll(gen, every: 15) { await feed.current() } }
         case .spotify(let uri):
             Task { @MainActor in
                 await self.pauseApp(previous, unlessSameAs: channel)
                 guard gen == self.generation else { return }
-                await Spotify.play(uri)
+                await Spotify.play(uri, shuffle: self.shuffle)
                 guard gen == self.generation else { return } // flipped to another station meanwhile
                 self.started()
                 self.poll(gen, every: 4) { await AppleScript.nowPlaying(app: "Spotify") }
             }
+        }
+    }
+
+    func toggleShuffle() {
+        shuffle.toggle()
+        UserDefaults.standard.set(shuffle, forKey: "shuffle")
+        log("shuffle \(shuffle ? "on" : "off")")
+        if case .spotify = current?.target {
+            let on = shuffle
+            Task { await Spotify.setShuffle(on) }
         }
     }
 
@@ -92,11 +93,10 @@ final class Player: ObservableObject {
 
     // MARK: Internals
 
-    /// Pause Music/Spotify when leaving it (not needed when switching playlists within the same app).
+    /// Pause Spotify when leaving it for a stream (not needed when switching playlists).
     private func pauseApp(_ previous: Channel?, unlessSameAs next: Channel?) async {
         switch (previous?.target, next?.target) {
-        case (.appleMusic, .appleMusic?), (.spotify, .spotify?): return
-        case (.appleMusic, _): await AppleMusic.pause()
+        case (.spotify, .spotify?): return
         case (.spotify, _): await Spotify.pause()
         default: return
         }
@@ -147,20 +147,13 @@ final class StreamPlayer {
         }
     }
 
-    func prefetch(_ channels: [Channel]) {
-        Task {
-            for c in channels {
-                if case .stream(let pls, _) = c.target { _ = await resolver.streams(for: pls) }
-            }
-        }
-    }
-
-    func play(playlist: URL) {
+    /// Plays a stream URL, or each stream listed in a .pls / .m3u playlist until one works.
+    func play(_ url: URL) {
         stop()
         let gen = generation
         waitingForStart = true
         Task { @MainActor in
-            let urls = await self.resolver.streams(for: playlist)
+            let urls = await self.resolver.streams(for: url)
             guard gen == self.generation else { return }
             self.candidates = urls
             self.tryNext(gen)
@@ -219,35 +212,26 @@ final class StreamPlayer {
     }
 }
 
-/// Resolves SomaFM .pls playlists into their stream URLs (several mirrors each).
+/// Turns a station link into stream URLs: a direct stream as is, or the entries of a
+/// .pls / .m3u playlist (stations often list several mirrors).
 actor PlaylistResolver {
     private var cache: [URL: [URL]] = [:]
 
-    func streams(for playlist: URL) async -> [URL] {
-        if let hit = cache[playlist] { return hit }
-        guard let (data, _) = try? await URLSession.shared.data(from: playlist),
+    func streams(for url: URL) async -> [URL] {
+        let ext = url.pathExtension.lowercased()
+        guard ["pls", "m3u"].contains(ext) else { return [url] }
+        if let hit = cache[url] { return hit }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
               let text = String(data: data, encoding: .utf8) else { return [] }
         let urls = text.split(whereSeparator: \.isNewline).compactMap { line -> URL? in
             let l = line.trimmingCharacters(in: .whitespaces)
-            guard l.lowercased().hasPrefix("file"), let eq = l.firstIndex(of: "=") else { return nil }
-            return URL(string: String(l[l.index(after: eq)...]))
+            if ext == "pls" {
+                guard l.lowercased().hasPrefix("file"), let eq = l.firstIndex(of: "=") else { return nil }
+                return URL(string: String(l[l.index(after: eq)...]))
+            }
+            return l.hasPrefix("#") || l.isEmpty ? nil : URL(string: l)
         }
-        if !urls.isEmpty { cache[playlist] = urls }
+        if !urls.isEmpty { cache[url] = urls }
         return urls
-    }
-}
-
-/// SomaFM's public recent-songs feed; the first entry is what's on air.
-enum SongFeed {
-    private struct Feed: Decodable {
-        struct Song: Decodable { let title: String; let artist: String }
-        let songs: [Song]
-    }
-
-    static func current(_ channel: String) async -> (title: String, artist: String)? {
-        guard let url = URL(string: "https://somafm.com/songs/\(channel).json"),
-              let (data, _) = try? await URLSession.shared.data(from: url),
-              let song = try? JSONDecoder().decode(Feed.self, from: data).songs.first else { return nil }
-        return (song.title, song.artist)
     }
 }

@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import Foundation
 
 /// A global hotkey via Carbon's RegisterEventHotKey. Needs no Accessibility
-/// permission and reports both press and release, so the wheel can behave like
+/// permission and reports both press and release, so the menu can behave like
 /// a hold-to-open game menu.
 final class HotKey {
     var onPress: (() -> Void)?
@@ -27,7 +27,7 @@ final class HotKey {
             return noErr
         }, types.count, &types, me, &handlerRef)
 
-        let id = EventHotKeyID(signature: OSType(0x5257_484C), id: 1) // "RWHL"
+        let id = EventHotKeyID(signature: OSType(0x524D_4E55), id: 1) // "RMNU"
         let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id,
                                          GetApplicationEventTarget(), 0, &hotKeyRef)
         if status != noErr { print("[hotkey] register failed: \(status)") }

@@ -48,15 +48,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tabSwitchedThisSwipe = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMainMenu()
         buildPanel()
         buildStatusItem()
         applyConfig()
-        player.prefetch()
 
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--tune"), i + 1 < args.count, let n = Int(args[i + 1]) {
             player.muted = args.contains("--mute")
-            player.play(RadioStations.all[StripModel.wrap(n, RadioStations.all.count)])
+            if let radio = library.sources.first(where: { $0.id == "radio" }), !radio.channels.isEmpty {
+                player.play(radio.channels[StripModel.wrap(n, radio.channels.count)])
+            }
             if let j = args.firstIndex(of: "--quit-after"), j + 1 < args.count, let s = Double(args[j + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + s) { NSApp.terminate(nil) }
             }
@@ -102,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeView(topInset: CGFloat) -> StripView {
         StripView(model: model, library: library, player: player, topInset: topInset,
-                  previousKey: keys.previousLabel, nextKey: keys.nextLabel,
+                  previousKey: keys.previousLabel, nextKey: keys.nextLabel, shuffleKey: keys.shuffleLabel,
                   onTapTile: { [weak self] v in self?.tapTile(v) },
                   onTapOutside: { [weak self] in self?.hide() })
     }
@@ -118,6 +120,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         mask.resizingMode = .stretch
         blur.maskImage = mask
+    }
+
+    /// A menu-bar-only app has no menus, and text fields get ⌘X / ⌘C / ⌘V / ⌘A / ⌘Z from the
+    /// Edit menu's shortcuts, so without this you can't paste into the Client ID box.
+    private func buildMainMenu() {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit
+        let main = NSMenu()
+        main.addItem(NSMenuItem(title: "Radio Menu", action: nil, keyEquivalent: ""))
+        main.addItem(editItem)
+        NSApp.mainMenu = main
     }
 
     private func buildStatusItem() {
@@ -154,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Edit Settings…", #selector(editSettings)))
         menu.addItem(item("Reload Settings", #selector(reloadSettings)))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Radio Wheel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Radio Menu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     private func item(_ title: String, _ action: Selector) -> NSMenuItem {
@@ -289,7 +310,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let src = currentSource {
             model.jump(source: model.sourceIndex, position: model.remembered[src.id] ?? 0)
         }
-        library.activate(model.sourceIndex)
 
         model.sticky = sticky
         panel.alphaValue = 0
@@ -344,7 +364,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let src = library.sources[s]
         let p = player.current.flatMap { src.channels.firstIndex(of: $0) } ?? model.remembered[src.id] ?? 0
         model.jump(source: s, position: p)
-        library.activate(s)
     }
 
     private func rememberPosition() {
@@ -372,6 +391,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let ch = selectedChannel { player.play(ch) }
     }
 
+    /// Return: turn the selected station on, or off if it's the one playing.
+    private func toggleSelected() {
+        dwell?.cancel()
+        guard let ch = selectedChannel else { return }
+        if ch == player.current {
+            player.turnOff()
+        } else {
+            player.play(ch)
+            if model.sticky { hide() }
+        }
+    }
+
     // MARK: Input while open
 
     private func startMonitoring() {
@@ -394,14 +425,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 step(-1)
             } else if keys.next.contains(code) {
                 step(1)
+            } else if keys.shuffle.contains(code) {
+                player.toggleShuffle()
             } else {
                 switch Int(code) {
                 case kVK_UpArrow: switchSource(-1)
                 case kVK_DownArrow: switchSource(1)
-                case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space:
-                    playSelected()
-                    if model.sticky { hide() }
-                case kVK_Delete, kVK_ForwardDelete: player.turnOff()
+                case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space: toggleSelected()
                 case kVK_Escape: hide()
                 default: break
                 }

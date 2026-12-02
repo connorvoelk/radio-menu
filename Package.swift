@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "RadioWheel",
+    name: "RadioMenu",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "RadioWheel", path: "Sources/RadioWheel")
+        .executableTarget(name: "RadioMenu", path: "Sources/RadioMenu")
     ]
 )

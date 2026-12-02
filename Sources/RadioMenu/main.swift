@@ -5,7 +5,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 let args = CommandLine.arguments
 
-// `RadioWheel --snapshot out.png [--position N] [--off] [--covers]` renders the strip over a fake desktop and exits.
+// `RadioMenu --snapshot out.png [--position N] [--off] [--covers]` renders the strip over a fake desktop and exits.
 if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     let position = args.firstIndex(of: "--position").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? 0
     // Fetch covers off the main thread, then render on it, the same way the app draws.
@@ -24,7 +24,7 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     exit(0)
 }
 
-// `RadioWheel --icon-preview out.png` draws the menu-bar icon large, on a light and a dark menu bar.
+// `RadioMenu --icon-preview out.png` draws the menu-bar icon large, on a light and a dark menu bar.
 if let i = args.firstIndex(of: "--icon-preview"), i + 1 < args.count {
     let size = NSSize(width: 720, height: 260)
     let preview = NSImage(size: size, flipped: false) { _ in
@@ -44,7 +44,7 @@ if let i = args.firstIndex(of: "--icon-preview"), i + 1 < args.count {
     exit(0)
 }
 
-// `RadioWheel --test-callback` waits for one Spotify sign-in callback on 127.0.0.1 and prints it.
+// `RadioMenu --test-callback` waits for one Spotify sign-in callback on 127.0.0.1 and prints it.
 if args.contains("--test-callback") {
     let server = CallbackServer(port: SpotifyAccount.port)
     Task {
@@ -85,10 +85,9 @@ func renderSnapshot(to path: String, position: Int, playing: Bool, covers: [Stri
     model.isVisible = true
     let library = SourceLibrary()
     library.sources = [
-        .init(id: "radio", title: "RADIO", channels: GTAStations.all, loaded: true),
-        .init(id: "live", title: "LIVE RADIO", channels: RadioStations.all, loaded: true),
-        .init(id: "applemusic", title: "APPLE MUSIC", channels: [], loaded: true),
-        .init(id: "spotify", title: "SPOTIFY", channels: [], loaded: true),
+        .init(id: "leonida", title: "LEONIDA RADIO", channels: GTAStations.all),
+        .init(id: "spotify", title: "SPOTIFY", channels: []),
+        .init(id: "radio", title: "RADIO", channels: LiveStations.channels(from: LiveStations.defaults)),
     ]
     library.artwork = covers
     let player = Player()
