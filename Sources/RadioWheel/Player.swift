@@ -7,7 +7,6 @@ func log(_ message: String) {
 }
 
 /// Plays whichever tile was picked: a radio stream in-app, or a playlist in Music/Spotify.
-/// Switching plays a burst of tuning static, like flipping stations in a car.
 final class Player: ObservableObject {
     @Published private(set) var current: Channel?
     @Published private(set) var songTitle: String?
@@ -17,9 +16,7 @@ final class Player: ObservableObject {
     var muted = false { didSet { stream.muted = muted } }
 
     private let stream = StreamPlayer()
-    private let noise = StaticNoise()
     private var generation = 0
-    private var tunedAt = Date()
     private var songTimer: Timer?
 
     init() {
@@ -28,7 +25,6 @@ final class Player: ObservableObject {
             guard let self else { return }
             self.buffering = false
             self.songTitle = "Station unavailable"
-            self.noise.stop()
         }
     }
 
@@ -43,10 +39,8 @@ final class Player: ObservableObject {
         songTitle = nil
         songArtist = nil
         buffering = true
-        tunedAt = Date()
         songTimer?.invalidate()
         log("play → \(channel.name)")
-        if !muted { noise.start() }
 
         if case .stream = previous?.target { stream.stop() }
 
@@ -60,6 +54,7 @@ final class Player: ObservableObject {
                 await self.pauseApp(previous, unlessSameAs: channel)
                 guard gen == self.generation else { return }
                 await AppleMusic.play(id)
+                guard gen == self.generation else { return } // flipped to another station meanwhile
                 self.started()
                 self.poll(gen, every: 4) { await AppleScript.nowPlaying(app: "Music") }
             }
@@ -68,6 +63,7 @@ final class Player: ObservableObject {
                 await self.pauseApp(previous, unlessSameAs: channel)
                 guard gen == self.generation else { return }
                 await Spotify.play(uri)
+                guard gen == self.generation else { return } // flipped to another station meanwhile
                 self.started()
                 self.poll(gen, every: 4) { await AppleScript.nowPlaying(app: "Spotify") }
             }
@@ -84,7 +80,6 @@ final class Player: ObservableObject {
         songTimer?.invalidate()
         if case .stream = previous.target { stream.stop() }
         Task { await self.pauseApp(previous, unlessSameAs: nil) }
-        if !muted { noise.burst(0.25) }
         log("off")
     }
 
@@ -108,15 +103,9 @@ final class Player: ObservableObject {
     }
 
     private func started() {
-        let gen = generation
-        // Let the static breathe for a moment even when things start instantly.
-        let wait = max(0, 0.45 - Date().timeIntervalSince(tunedAt))
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            guard let self, gen == self.generation, self.buffering else { return }
-            self.buffering = false
-            self.noise.stop()
-            log("playing")
-        }
+        guard buffering else { return }
+        buffering = false
+        log("playing")
     }
 
     private func poll(_ gen: Int, every seconds: TimeInterval,
@@ -260,74 +249,5 @@ enum SongFeed {
               let (data, _) = try? await URLSession.shared.data(from: url),
               let song = try? JSONDecoder().decode(Feed.self, from: data).songs.first else { return nil }
         return (song.title, song.artist)
-    }
-}
-
-/// Synthesised radio static: filtered noise plus crackle, with a smooth gain envelope.
-final class StaticNoise {
-    private final class State {
-        var target: Float = 0
-        var gain: Float = 0
-        var lowpass: Float = 0
-        var crackle: Float = 0
-        var seed: UInt32 = 0x2545_F491
-    }
-
-    private let engine = AVAudioEngine()
-    private let state = State()
-    private var token = 0
-    private var engineStop: DispatchWorkItem?
-
-    init() {
-        let st = state
-        let source = AVAudioSourceNode { _, _, frameCount, bufferList in
-            let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
-            for frame in 0..<Int(frameCount) {
-                st.gain += (st.target - st.gain) * (st.target > st.gain ? 0.003 : 0.0004)
-                st.seed = st.seed &* 1_664_525 &+ 1_013_904_223
-                let white = Float(Int32(bitPattern: st.seed)) / Float(Int32.max)
-                st.lowpass += (white - st.lowpass) * 0.5
-                st.seed = st.seed &* 1_664_525 &+ 1_013_904_223
-                if st.seed < 1_500_000 {
-                    st.crackle = (st.seed & 0x8000 == 0 ? 1 : -1) * Float(st.seed % 1000) / 1600
-                }
-                let sample = (st.lowpass * 0.2 + st.crackle) * st.gain
-                st.crackle *= 0.86
-                for buffer in buffers {
-                    buffer.mData?.assumingMemoryBound(to: Float.self)[frame] = sample
-                }
-            }
-            return noErr
-        }
-        engine.attach(source)
-        engine.connect(source, to: engine.mainMixerNode,
-                       format: AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
-    }
-
-    func start() {
-        token += 1
-        engineStop?.cancel()
-        if !engine.isRunning { try? engine.start() }
-        state.target = 1
-    }
-
-    func stop() {
-        state.target = 0
-        // Release the audio device once the tail has faded so the Mac can idle.
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.state.target == 0 else { return }
-            self.engine.stop()
-        }
-        engineStop = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
-    }
-
-    func burst(_ seconds: Double) {
-        start()
-        let t = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
-            guard let self, self.token == t else { return }
-            self.stop()
-        }
     }
 }
