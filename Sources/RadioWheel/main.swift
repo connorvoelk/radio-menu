@@ -24,6 +24,26 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     exit(0)
 }
 
+// `RadioWheel --icon-preview out.png` draws the menu-bar icon large, on a light and a dark menu bar.
+if let i = args.firstIndex(of: "--icon-preview"), i + 1 < args.count {
+    let size = NSSize(width: 720, height: 260)
+    let preview = NSImage(size: size, flipped: false) { _ in
+        NSColor(white: 0.93, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 360, height: 260).fill()
+        NSColor(white: 0.13, alpha: 1).setFill()
+        NSRect(x: 360, y: 0, width: 360, height: 260).fill()
+        MenuBarIcon.draw(in: NSRect(x: 0, y: 55, width: 360, height: 150), color: .black)
+        MenuBarIcon.draw(in: NSRect(x: 360, y: 55, width: 360, height: 150), color: .white)
+        return true
+    }
+    if let cg = preview.cgImage(forProposedRect: nil, context: nil, hints: nil),
+       let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+        try? png.write(to: URL(fileURLWithPath: args[i + 1]))
+        print("wrote \(args[i + 1])")
+    }
+    exit(0)
+}
+
 // `RadioWheel --test-callback` waits for one Spotify sign-in callback on 127.0.0.1 and prints it.
 if args.contains("--test-callback") {
     let server = CallbackServer(port: SpotifyAccount.port)

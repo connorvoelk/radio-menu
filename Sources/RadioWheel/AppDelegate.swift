@@ -122,8 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "dot.radiowaves.left.and.right",
-                                           accessibilityDescription: "Radio Wheel")
+        statusItem.button?.image = MenuBarIcon.image()
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
