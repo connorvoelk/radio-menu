@@ -111,7 +111,7 @@ It's all saved in `~/Library/Application Support/Radio Menu/config.json`. You ca
 open "build/Radio Menu.app"
 ```
 
-Requires Xcode / Swift 5.9+ and macOS 14+.
+Requires Xcode / Swift 5.9+ and macOS 14+. With Xcode 26 or later the build also includes the icon that macOS 26 and later show, which keeps its light background in the dark icon style. With an older Xcode the app gets a plain icon, and macOS repaints that one dark.
 
 `build.sh` signs the app with your Apple Development certificate if you have one. It's free with any Apple ID, no paid membership needed: in Xcode, open **Settings › Accounts**, add your Apple ID, then choose **Manage Certificates › + › Apple Development**. With it, macOS remembers the permissions you give Radio Menu (such as controlling Spotify) from one build to the next. Without it, the app is signed ad hoc and macOS may ask again after each build. The first signed build may ask to use your keychain; choose **Always Allow**.
 

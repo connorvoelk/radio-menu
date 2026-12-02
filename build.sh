@@ -24,6 +24,19 @@ ICONSET="$(mktemp -d)/AppIcon.iconset"
 "$APP/Contents/MacOS/RadioMenu" --iconset "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
+# macOS 26 and later draw icons in their own shape and repaint a plain .icns dark in the dark icon style.
+# So also compile the icon as an Icon Composer document, which keeps its colors and an even border there.
+ICONDOC="$(mktemp -d)"
+"$APP/Contents/MacOS/RadioMenu" --icon-composer "$ICONDOC/AppIcon.icon"
+if xcrun actool "$ICONDOC/AppIcon.icon" --compile "$ICONDOC" --platform macosx --minimum-deployment-target 14.0 \
+       --app-icon AppIcon --output-partial-info-plist "$ICONDOC/partial.plist" >/dev/null 2>&1 \
+   && /usr/libexec/PlistBuddy -c "Print CFBundleIconName" "$ICONDOC/partial.plist" >/dev/null 2>&1; then
+    cp "$ICONDOC/Assets.car" "$APP/Contents/Resources/Assets.car"
+    plutil -insert CFBundleIconName -string AppIcon "$APP/Contents/Info.plist"
+else
+    echo "Couldn't compile the icon for macOS 26 and later (that needs Xcode 26 or later), so it uses the plain one." >&2
+fi
+rm -rf "$ICONDOC"
 # Sign with your Apple Development certificate if you have one (free with any Apple ID: Xcode >
 # Settings > Accounts > Manage Certificates > +). macOS then remembers the permissions you give
 # Radio Menu across rebuilds. Without one the app is signed ad hoc, and macOS asks again after each build.

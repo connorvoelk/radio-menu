@@ -95,6 +95,18 @@ if let i = args.firstIndex(of: "--icon-preview"), i + 1 < args.count {
     exit(0)
 }
 
+// `RadioMenu --icon-composer AppIcon.icon` writes the app icon as an Icon Composer document (for macOS 26
+// and later; build.sh compiles it with actool).
+if let i = args.firstIndex(of: "--icon-composer"), i + 1 < args.count {
+    do {
+        try AppIcon.writeIconComposer(to: URL(fileURLWithPath: args[i + 1]))
+    } catch {
+        print("couldn't write the icon: \(error.localizedDescription)")
+        exit(1)
+    }
+    exit(0)
+}
+
 // `RadioMenu --iconset AppIcon.iconset [--png icon.png]` writes the app icon (build.sh turns it into an .icns).
 if let i = args.firstIndex(of: "--iconset"), i + 1 < args.count {
     do {
