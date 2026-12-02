@@ -279,11 +279,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard tab < 5 else { NSApp.terminate(nil); return }
             settings?.tab = tab
             DispatchQueue.main.asyncAfter(deadline: .now() + (tab == 3 ? 4 : 1.5)) { // Radio loads logos
-                if let view = self.settingsWindow?.contentView?.superview,
-                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                func capture(_ name: String) {
+                    guard let view = self.settingsWindow?.contentView?.superview,
+                          let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                     view.cacheDisplay(in: view.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?
-                        .write(to: folder.appendingPathComponent("settings-\(tab).png"))
+                        .write(to: folder.appendingPathComponent("settings-\(name).png"))
+                }
+                capture("\(tab)")
+                // Long panes: also capture further down.
+                func scrollView(in v: NSView?) -> NSScrollView? {
+                    guard let v else { return nil }
+                    if let s = v as? NSScrollView, s.documentView?.frame.height ?? 0 > s.contentSize.height { return s }
+                    return v.subviews.lazy.compactMap { scrollView(in: $0) }.first
+                }
+                if let scroll = scrollView(in: self.settingsWindow?.contentView),
+                   let doc = scroll.documentView, doc.frame.height > scroll.contentSize.height + 50 {
+                    let pages = min(6, Int(doc.frame.height / scroll.contentSize.height))
+                    for page in 1...pages {
+                        let y = min(CGFloat(page) * (scroll.contentSize.height - 60), doc.frame.height - scroll.contentSize.height)
+                        doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? y : doc.frame.height - scroll.contentSize.height - y))
+                        scroll.layoutSubtreeIfNeeded()
+                        capture("\(tab)-\(page)")
+                    }
                 }
                 shoot(tab + 1)
             }
@@ -381,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.animator().alphaValue = 1
         }
         model.isVisible = true
+        library.holdSpotifyOrder = true
         startMonitoring()
     }
 
@@ -390,6 +409,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dwell?.cancel()
         rememberPosition()
         model.isVisible = false
+        library.holdSpotifyOrder = false // reorder the Spotify tab now, out of sight
+        library.refreshRecent()
         let cool = DispatchWorkItem { [weak self] in self?.player.prewarm([]) }
         coolDown = cool
         DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: cool)

@@ -6,6 +6,9 @@ final class SettingsModel: ObservableObject {
     @Published var config: Config { didSet { if !loading { scheduleSave() } } }
     /// Which pane is showing.
     @Published var tab = 0
+    /// Logos for stations that aren't added yet (suggestions, search results), by stream.
+    @Published var previewLogos: [String: NSImage] = [:]
+    private var requestedLogos = Set<String>()
     let library: SourceLibrary
     let player: Player
     /// Applies saved settings to the running app.
@@ -35,6 +38,15 @@ final class SettingsModel: ObservableObject {
     }
 
     func refresh() { objectWillChange.send() }
+
+    func loadLogos(for entries: [LiveStations.Entry]) {
+        let wanted = entries.filter { requestedLogos.insert($0.stream).inserted }
+        guard !wanted.isEmpty else { return }
+        Task { @MainActor in
+            let logos = await LiveStations.logos(for: wanted)
+            self.previewLogos.merge(logos) { _, new in new }
+        }
+    }
 
     private func scheduleSave() {
         pending?.cancel()
@@ -360,12 +372,28 @@ private struct SpotifyPane: View {
                         Button("Connect Spotify") { model.connectSpotify() }
                             .disabled(model.config.spotifyClientId.trimmingCharacters(in: .whitespaces).count != 32)
                     } else {
-                        if !account.canControlPlayback {
-                            Button("Reconnect to Play in the Background") { model.connectSpotify() }
+                        if !account.canControlPlayback || !account.canReadHistory {
+                            Button("Reconnect") { model.connectSpotify() }
                         }
                         Button("Disconnect") { model.disconnectSpotify() }
                     }
                 }
+            }
+
+            Section {
+                Picker("Show", selection: $model.config.spotifyLimit) {
+                    ForEach(Array(Set([10, 20, 30, 50, 100, model.config.spotifyLimit]).subtracting([0])).sorted(),
+                            id: \.self) { n in
+                        Text("The \(n) most recently played").tag(n)
+                    }
+                    Text("Everything in your library").tag(0)
+                }
+            } header: {
+                Text("Spotify tab")
+            } footer: {
+                Text("Playlists, albums and artists you've played lately come first, newest first, then the rest of "
+                     + "your library. It catches up when the strip closes, so tiles never move while you're browsing.")
+                    .footnote()
             }
 
             Section {
@@ -416,7 +444,7 @@ private struct SpotifyPane: View {
             } header: {
                 Text("More in the Spotify tab")
             } footer: {
-                Text("In Spotify: Share › Copy link. These show after your own playlists.").footnote()
+                Text("In Spotify: Share › Copy link. These always show, after your recent ones.").footnote()
             }
         }
         .formStyle(.grouped)
@@ -445,6 +473,10 @@ private struct SpotifyPane: View {
         }
         if !account.canControlPlayback {
             return "Reconnect once to let Radio Menu start stations without showing Spotify."
+        }
+        if !account.canReadHistory {
+            return "Reconnect once so the Spotify tab can list what you've played in Spotify first. Until then it "
+                + "goes by what you've played from Radio Menu."
         }
         return "Your playlists are in the Spotify tab, and stations play without Spotify's window."
     }
@@ -546,6 +578,7 @@ private struct RadioPane: View {
             }
         }
         .formStyle(.grouped)
+        .task { model.loadLogos(for: LiveStations.suggestions.map(\.entry)) }
         .sheet(item: $editing) { e in
             StationEditor(entry: e) { updated in
                 if let i = model.config.stations.firstIndex(where: { $0.id == e.id }) { model.config.stations[i] = updated }
@@ -560,7 +593,8 @@ private struct RadioPane: View {
 
     private func row(name: String, detail: String, entry: LiveStations.Entry) -> some View {
         let added = model.config.stations.contains { $0.stream == entry.stream }
-        return HStack {
+        return HStack(spacing: 10) {
+            logo(for: entry)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -576,7 +610,7 @@ private struct RadioPane: View {
 
     @ViewBuilder private func logo(for e: LiveStations.Entry) -> some View {
         let id = LiveStations.streamURL(e).map(LiveStations.id(for:)) ?? ""
-        if let image = library.artwork[id] {
+        if let image = library.artwork[id] ?? model.previewLogos[id] {
             Image(nsImage: image).resizable().frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 4))
         } else {
             RoundedRectangle(cornerRadius: 4)
@@ -596,6 +630,7 @@ private struct RadioPane: View {
         searching = true
         Task { @MainActor in
             results = await RadioDirectory.search(q)
+            model.loadLogos(for: results.map(\.entry))
             searching = false
             searched = true
         }

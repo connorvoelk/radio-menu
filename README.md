@@ -19,7 +19,7 @@ Every key can be changed in **Settings…** (⌘, from the menu-bar icon). The h
 ## Tabs
 
 - **Leonida Radio**: the 21 GTA VI music stations (Flash FM, Vice City FM, VCRR, V-Rock and the rest). These are the station playlists Spotify publishes, plus The Vault's from CircoLoco Records. They have the songs only, without DJs or ads, and Spotify adds to them as more of the game's music comes out.
-- **Spotify**: your own playlists, including ones you follow, once you connect Spotify (see below). You can also add any playlist, album or artist link in Settings.
+- **Spotify**: what you've played most recently, once you connect Spotify (see below). That covers playlists, albums and artists, newest first, then the rest of your library. It shows 30 by default; change that, or show everything, in Settings › Spotify. You can also add any playlist, album or artist link there, and those always show.
 - **Radio**: real radio stations' live web streams, with their logos. It starts with [KEXP](https://www.kexp.org) (Seattle), [Dance 89.5](https://www.dance895.org) (Seattle, KNHC, formerly C89.5) and [KALX](https://www.kalx.berkeley.edu) (Berkeley). Add more in Settings › Radio (see below).
 - **Streams**: YouTube and Twitch live streams, such as [Lofi Girl](https://www.youtube.com/@LofiGirl). Paste a link in Settings › Streams.
 
@@ -33,7 +33,7 @@ While the strip is open, every radio station connects quietly in the background.
 
 Settings › Radio has:
 
-- **Suggestions**: independent, college and community stations, each checked to play:
+- **Suggestions**: independent, college and community stations, each checked to play and shown with its logo:
   - College: KXLU, KDVS, WPRB, WHRB, WNYU, WRCT, WMBR, KFJC, WXYC, KZSU, WREK.
   - Public and community: WFMU, KBCS, KUTX, KCRW Eclectic24, WXPN, The Current, KRCL.
   - Online: NTS 1 and 2, dublab, Radio Paradise.
@@ -71,12 +71,12 @@ You register a free Spotify developer app (about two minutes):
 4. Save, then copy the app's **Client ID**.
 5. In Radio Menu, open **Settings… › Spotify**, paste the Client ID, choose **Connect**, and approve access in your browser.
 
-If you connected before background playback was added, Settings › Spotify shows **Reconnect**. Choose it once to approve the extra access.
+If you connected with an earlier version, Settings › Spotify shows **Reconnect**. Choose it once to approve the newer access: playing in the background, and seeing what you've played recently. Until then, the Spotify tab only knows what you've played from Radio Menu itself.
 
 Notes:
 
 - Spotify only runs these personal developer apps while the account that owns the app has **Premium**.
-- Radio Menu asks to read your playlists, and to see and control what's playing (to start stations on this Mac).
+- Radio Menu asks to read your playlists, to see what you've played recently (to list it first), and to see and control what's playing (to start stations on this Mac).
 - The sign-in is kept in `~/Library/Application Support/Radio Menu/spotify-token.json` (readable only by you). **Disconnect** deletes it.
 - `docs/icon.png` works as the app icon on the Spotify dashboard.
 
@@ -86,7 +86,7 @@ Everything is in the Settings window (⌘, from the menu-bar icon), and changes 
 
 - **General**: the hotkey, how long to rest on a tile before it plays, shuffle, and which tabs show in what order.
 - **Keys**: the keys used while the strip is open.
-- **Spotify**: connecting, and extra playlist, album or artist links.
+- **Spotify**: connecting, how many recently played items the Spotify tab shows, and extra playlist, album or artist links.
 - **Radio**: your stations, suggestions, and the station directory.
 - **Streams**: your YouTube and Twitch streams.
 
@@ -101,4 +101,4 @@ open "build/Radio Menu.app"
 
 Requires Xcode / Swift 5.9+ and macOS 14+.
 
-Not affiliated with Rockstar Games, Spotify, YouTube, Twitch, Spinitron, or any of the radio stations. Station logos are loaded from each station's own website.
+Not affiliated with Rockstar Games, Spotify, YouTube, Twitch, Spinitron, or any of the radio stations. Station logos are loaded from each station's own website or its Spinitron page.

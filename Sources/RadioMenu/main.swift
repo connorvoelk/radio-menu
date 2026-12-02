@@ -26,6 +26,38 @@ if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     exit(0)
 }
 
+// `RadioMenu --logo-sheet out.png` draws every built-in and suggested station's tile, to check the logos.
+if let i = args.firstIndex(of: "--logo-sheet"), i + 1 < args.count {
+    let entries = LiveStations.defaults + LiveStations.suggestions.map(\.entry)
+    var logos: [String: NSImage] = [:]
+    let done = DispatchSemaphore(value: 0)
+    Task.detached { logos = await LiveStations.logos(for: entries); done.signal() }
+    done.wait()
+    let cols = 7, cell = 150, label = 22
+    let rows = (entries.count + cols - 1) / cols, w = cols * cell, h = rows * (cell + label)
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSColor(white: 0.12, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: w, height: h).fill()
+    for (n, e) in entries.enumerated() {
+        let x = CGFloat(n % cols * cell), y = CGFloat(h - (n / cols + 1) * (cell + label) + label)
+        let box = NSRect(x: x + 8, y: y + 4, width: CGFloat(cell - 16), height: CGFloat(cell - 16))
+        let id = LiveStations.streamURL(e).map(LiveStations.id(for:)) ?? ""
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: box, xRadius: 12, yRadius: 12).addClip()
+        if let logo = logos[id] { logo.draw(in: box) } else { NSColor.systemRed.setFill(); box.fill() }
+        NSGraphicsContext.restoreGraphicsState()
+        (e.name as NSString).draw(at: NSPoint(x: x + 10, y: y - 19), withAttributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white])
+        if logos[id] == nil { print("no logo: \(e.name)") }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
+    exit(0)
+}
+
 // `RadioMenu --icon-preview out.png` shows the menu-bar icon (actual size and 8×) on light and dark, and the app icon.
 if let i = args.firstIndex(of: "--icon-preview"), i + 1 < args.count {
     let size = NSSize(width: 1000, height: 300)

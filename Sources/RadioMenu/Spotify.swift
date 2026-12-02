@@ -162,6 +162,23 @@ enum Spotify {
         Resume.save(position, for: uri)
     }
 
+    /// When Radio Menu last started each Spotify station, so the Spotify tab can list recent ones first
+    /// (straight away, before Spotify's own history catches up).
+    enum History {
+        private static let key = "spotifyPlayed"
+
+        static func all() -> [String: Date] {
+            UserDefaults.standard.dictionary(forKey: key) as? [String: Date] ?? [:]
+        }
+
+        static func played(_ uri: String) {
+            var all = all()
+            all[uri] = Date()
+            if all.count > 300, let oldest = all.min(by: { $0.value < $1.value })?.key { all.removeValue(forKey: oldest) }
+            UserDefaults.standard.set(all, forKey: key)
+        }
+    }
+
     /// Where each playlist was left, kept between launches.
     enum Resume {
         private static let key = "spotifyResume"

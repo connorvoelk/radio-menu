@@ -35,6 +35,7 @@ enum LiveStations {
 
     /// Independent, college and community stations to add from Settings. Every stream was
     /// checked to play; "nowPlaying" is set where the station publishes its playlist on Spinitron.
+    /// Logos come from each station's site, or its Spinitron page where that one is clearer.
     struct Suggestion: Identifiable {
         let group: String
         let entry: Entry
@@ -43,20 +44,23 @@ enum LiveStations {
 
     static let suggestions: [Suggestion] = {
         func s(_ group: String, _ name: String, _ freq: String?, _ city: String, _ stream: String,
-               logo: String? = nil, bg: String? = nil, spinitron: String? = nil) -> Suggestion {
+               logo: String? = nil, bg: String? = nil, crop: [Double]? = nil, spinitron: String? = nil) -> Suggestion {
             Suggestion(group: group, entry: Entry(name: name, stream: stream, frequency: freq, city: city, logo: logo,
-                                                  logoBackground: bg,
+                                                  logoBackground: bg, logoCrop: crop,
                                                   nowPlaying: spinitron.map { "https://spinitron.com/\($0)/" }))
         }
         let college = "College radio", community = "Public and community", online = "Independent online"
         return [
             s(college, "KXLU", "88.9", "Los Angeles (Loyola Marymount)", "https://kxlu.streamguys1.com/kxlu-hi",
-              logo: "https://kxlu.com/content/uploads/2019/02/kxlusplatblack.png", bg: "#FFFFFF", spinitron: "KXLU"),
-            s(college, "KDVS", "90.3", "Davis (UC Davis)", "https://listen.kdvs.org/stream", spinitron: "KDVS"),
-            s(college, "WPRB", "103.3", "Princeton", "https://wprb.streamguys1.com/listen.mp3", spinitron: "WPRB"),
+              logo: "https://spinitron.com/images/Station/09/956-img_logo.225x225.png", spinitron: "KXLU"),
+            s(college, "KDVS", "90.3", "Davis (UC Davis)", "https://listen.kdvs.org/stream",
+              logo: "https://spinitron.com/images/Station/24/2423-img_logo.225x225.png", spinitron: "KDVS"),
+            s(college, "WPRB", "103.3", "Princeton", "https://wprb.streamguys1.com/listen.mp3",
+              logo: "https://spinitron.com/images/Station/18/1895-img_logo.225x225.png", bg: "#000000", spinitron: "WPRB"),
             s(college, "WHRB", "95.3", "Cambridge (Harvard)", "https://stream.whrb.org/whrb-mp3",
-              logo: "https://www.whrb.org/icons/icon-192x192.png", spinitron: "WHRB"),
-            s(college, "WNYU", "89.1", "New York (NYU)", "https://www.wnyu-ice-cast-relay.com/wnyu.mp3", spinitron: "WNYU"),
+              logo: "https://spinitron.com/images/Station/13/1386-img_logo.225x225.png", bg: "#FFFFFF", spinitron: "WHRB"),
+            s(college, "WNYU", "89.1", "New York (NYU)", "https://www.wnyu-ice-cast-relay.com/wnyu.mp3",
+              logo: "https://wnyu.org/wnyuLogo.png", spinitron: "WNYU"),
             s(college, "WRCT", "88.3", "Pittsburgh (Carnegie Mellon)", "https://stream.wrct.org/wrct-hi.mp3",
               logo: "https://wrct.org/wp-content/themes/tabloid-chic/images/logo.png", bg: "#FFFFFF", spinitron: "WRCT"),
             s(college, "WMBR", "88.1", "Cambridge (MIT)", "https://wmbr.org:8002/hi",
@@ -65,24 +69,33 @@ enum LiveStations {
               logo: "https://kfjc.org/static/images/logos/classic.color.gifs/classic.color.765x600.gif", bg: "#FFFFFF"),
             s(college, "WXYC", "89.3", "Chapel Hill (UNC)", "https://audio-mp3.ibiblio.org/wxyc.mp3",
               logo: "https://wxyc.org/apple-touch-icon.png"),
-            s(college, "KZSU", "90.1", "Stanford", "https://kzsu-streams.stanford.edu/kzsu-1-128.mp3"),
-            s(college, "WREK", "91.1", "Atlanta (Georgia Tech)", "https://streaming.wrek.org/main/128kb.mp3"),
+            s(college, "KZSU", "90.1", "Stanford", "https://kzsu-streams.stanford.edu/kzsu-1-128.mp3",
+              logo: "https://kzsu.stanford.edu/webresources/kzsu_logo.png", bg: "#FFFFFF"),
+            s(college, "WREK", "91.1", "Atlanta (Georgia Tech)", "https://streaming.wrek.org/main/128kb.mp3",
+              logo: "https://www.wrek.org/wrekfontvector.svg", bg: "#FFFFFF"),
             s(community, "WFMU", "91.1", "Jersey City", "https://stream0.wfmu.org/freeform-128k",
               logo: "https://wfmu.org/images/wfmu_logo_94.gif", bg: "#FFFFFF"),
             s(community, "KBCS", "91.3", "Bellevue (Bellevue College)", "https://stream.pacificaservice.org:9000/kbcs",
               logo: "https://www.kbcs.fm/wp-content/uploads/2015/09/KBCS_logo_800x800_border.jpg", spinitron: "KBCS"),
-            s(community, "KUTX", "98.9", "Austin", "https://streams.kut.org/4428_192.mp3"),
-            s(community, "KCRW Eclectic24", nil, "Santa Monica", "https://streams.kcrw.com/e24_mp3"),
+            s(community, "KUTX", "98.9", "Austin", "https://streams.kut.org/4428_192.mp3",
+              logo: "https://kutx-dot-org.s3.amazonaws.com/kutx2021/wp-content/uploads/2021/07/kutx989-logo.svg",
+              bg: "#000000"),
+            s(community, "KCRW Eclectic24", nil, "Santa Monica", "https://streams.kcrw.com/e24_mp3",
+              logo: "https://images.ctfassets.net/2658fe8gbo8o/61jtbGA1TtGht0IkLelkim/"
+                  + "3e9ce387a3d39d4414d221f9728b8049/Eclectic24_1080x1080.png?w=600&fm=png"),
             s(community, "WXPN", "88.5", "Philadelphia", "https://wxpnhi.xpn.org/xpnhi",
               logo: "https://xpn.org/wp-content/themes/astra-child/assets/images/wxpnSq150.jpg"),
             s(community, "The Current", "89.3", "Minneapolis", "https://current.stream.publicradio.org/current.aac",
-              logo: "https://www.thecurrent.org/images/the-current-default-social-image.png"),
-            s(community, "KRCL", "90.9", "Salt Lake City", "https://stream.xmission.com/krcl-low", spinitron: "KRCL"),
+              logo: "https://www.thecurrent.org/images/the-current-default-social-image.png",
+              crop: [0.07, 0.07, 0.86, 0.86]),
+            s(community, "KRCL", "90.9", "Salt Lake City", "https://stream.xmission.com/krcl-low",
+              logo: "https://spinitron.com/images/Station/18/1854-img_logo.225x225.jpg", spinitron: "KRCL"),
             s(online, "NTS 1", nil, "London", "https://stream-relay-geo.ntslive.net/stream",
               logo: "https://www.nts.live/apple-touch-icon.png"),
             s(online, "NTS 2", nil, "London", "https://stream-relay-geo.ntslive.net/stream2",
               logo: "https://www.nts.live/apple-touch-icon.png"),
-            s(online, "dublab", nil, "Los Angeles", "https://dublab.out.airtime.pro/dublab_a"),
+            s(online, "dublab", nil, "Los Angeles", "https://dublab.out.airtime.pro/dublab_a",
+              logo: "https://www.dublab.com/assets/icons/apple-touch-icon-180x180.png"),
             s(online, "Radio Paradise", nil, "California", "https://stream.radioparadise.com/aac-320",
               logo: "https://radioparadise.com/apple-touch-icon.png"),
         ]
@@ -160,18 +173,17 @@ enum LiveStations {
     /// A 300 × 300 tile: the logo centred on its background color, or filling the tile.
     /// Drawn into a real bitmap so it also works as Now Playing artwork.
     static func tile(_ logo: NSImage, background: String?, crop: [Double]?) -> NSImage? {
-        guard var cg = logo.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        var source = NSRect(origin: .zero, size: logo.size) // in the logo's own points, from the bottom left
         if let c = crop, c.count == 4 {
-            let w = Double(cg.width), h = Double(cg.height)
-            let r = CGRect(x: c[0] * w, y: c[1] * h, width: c[2] * w, height: c[3] * h).integral
-            if let cropped = cg.cropping(to: r) { cg = cropped }
+            let w = logo.size.width, h = logo.size.height
+            source = NSRect(x: c[0] * w, y: (1 - c[1] - c[3]) * h, width: c[2] * w, height: c[3] * h)
         }
+        guard source.width > 0, source.height > 0 else { return nil }
         let side = 300
         guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        let size = CGSize(width: cg.width, height: cg.height), s = CGFloat(side)
+        let size = source.size, s = CGFloat(side)
         let scale: CGFloat
         if let fill = background.flatMap(color(hex:)) {
             ctx.setFillColor(fill.cgColor)
@@ -183,7 +195,13 @@ enum LiveStations {
             scale = max(s / size.width, s / size.height)                 // fill
         }
         let w = size.width * scale, h = size.height * scale
-        ctx.draw(cg, in: CGRect(x: (s - w) / 2, y: (s - h) / 2, width: w, height: h))
+        // Drawing the image itself (not a bitmap of it) keeps SVG logos sharp at any size.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        logo.draw(in: NSRect(x: (s - w) / 2, y: (s - h) / 2, width: w, height: h), from: source,
+                  operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
         guard let out = ctx.makeImage() else { return nil }
         return NSImage(cgImage: out, size: NSSize(width: side, height: side))
     }

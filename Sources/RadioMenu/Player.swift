@@ -92,6 +92,7 @@ final class Player: ObservableObject {
             publishNowPlaying()
             if let feed { poll(gen, every: 15) { await feed.current() } }
         case .spotify(let uri):
+            Spotify.History.played(uri)
             clearNowPlaying() // Spotify takes the media keys from here
             spotify { [weak self] in
                 guard let self, gen == self.generation else { return } // already flipped past it

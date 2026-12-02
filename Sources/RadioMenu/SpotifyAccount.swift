@@ -15,7 +15,7 @@ final class SpotifyAccount {
     static let redirectURI = "http://127.0.0.1:43821/callback"
     static let dashboardURL = URL(string: "https://developer.spotify.com/dashboard")!
     private static let scopes = "playlist-read-private playlist-read-collaborative "
-        + "user-modify-playback-state user-read-playback-state"
+        + "user-modify-playback-state user-read-playback-state user-read-recently-played"
     private static let tokenFile = Config.url.deletingLastPathComponent()
         .appendingPathComponent("spotify-token.json")
 
@@ -65,6 +65,8 @@ final class SpotifyAccount {
     var isConnected: Bool { !clientID.isEmpty && refreshToken != nil }
     /// Connected with permission to control playback (sign-ins from before this was added lack it).
     var canControlPlayback: Bool { isConnected && grantedScope.contains("user-modify-playback-state") }
+    /// Connected with permission to see what you've played lately (added later, so older sign-ins lack it).
+    var canReadHistory: Bool { isConnected && grantedScope.contains("user-read-recently-played") }
 
     func configure(clientID: String) {
         let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -223,6 +225,31 @@ final class SpotifyAccount {
         let context = (json["context"] as? [String: Any])?["uri"] as? String
         guard let track = (json["item"] as? [String: Any])?["uri"] as? String else { return (context, nil) }
         return (context, Position(track: track, ms: json["progress_ms"] as? Int ?? 0))
+    }
+
+    /// What you've played lately (Spotify keeps the last 50 songs), newest first: each playlist,
+    /// album or artist once, with when you last played from it. Plus whatever is playing now.
+    func recentlyPlayed() async throws -> [(uri: String, at: Date)] {
+        var out: [(uri: String, at: Date)] = []
+        if let now = try await playback()?.context { out.append((now, Date())) }
+        guard canReadHistory else { return out }
+        let (status, data) = try await raw("me/player/recently-played?limit=50")
+        guard status == 200, let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            log("spotify: recently played: HTTP \(status)")
+            return out
+        }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        for case let item as [String: Any] in json["items"] as? [Any] ?? [] {
+            guard let uri = (item["context"] as? [String: Any])?["uri"] as? String,
+                  Spotify.uri(from: uri) != nil, // playlists, albums, artists and shows (not Liked Songs)
+                  !out.contains(where: { $0.uri == uri }),
+                  let text = item["played_at"] as? String, let at = precise.date(from: text) ?? plain.date(from: text)
+            else { continue }
+            out.append((uri, at))
+        }
+        return out
     }
 
     private func raw(_ path: String, retried: Bool = false) async throws -> (Int, Data) {
