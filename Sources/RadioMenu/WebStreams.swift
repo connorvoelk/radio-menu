@@ -134,11 +134,22 @@ final class WebStreamPlayer: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     var onClosed: (() -> Void)?
     /// For testing: start streams silent.
     var muted = false
+    /// For testing: log how far each video has played, every few seconds.
+    var probe = false
+    /// Off = audio only: the player keeps running in a window you can't see, and the page is told
+    /// it's on screen so the site keeps playing. YouTube's and Twitch's rules ask apps to keep their
+    /// player visible, so this is off unless you turn it on in Settings.
+    var showsVideo = true {
+        didSet { if oldValue != showsVideo { present() } }
+    }
 
     private var panel: NSPanel?
     private var web: WKWebView?
     private var generation = 0
     private var closingOurselves = false
+    /// Where the video window was before it was hidden, to put it back.
+    private var shownFrame: NSRect?
+    private static let frameName = "Radio Menu stream"
 
     func play(_ stream: WebStream, title: String) {
         generation += 1
@@ -158,8 +169,19 @@ final class WebStreamPlayer: NSObject, WKScriptMessageHandler, NSWindowDelegate 
                 }
                 page = Self.youtubePage(id, muted: self.muted)
             }
-            guard gen == self.generation else { return }
-            self.web?.loadHTMLString(page, baseURL: Self.origin)
+            guard gen == self.generation, let web = self.web else { return }
+            let scripts = web.configuration.userContentController
+            scripts.removeAllUserScripts()
+            if !self.showsVideo {
+                scripts.addUserScript(WKUserScript(source: Self.alwaysOnScreen, injectionTime: .atDocumentStart,
+                                                   forMainFrameOnly: false))
+            }
+            if self.probe {
+                scripts.addUserScript(WKUserScript(source: Self.probeScript, injectionTime: .atDocumentEnd,
+                                                   forMainFrameOnly: false))
+            }
+            self.present()
+            web.loadHTMLString(page, baseURL: Self.origin)
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
     }
@@ -206,9 +228,38 @@ final class WebStreamPlayer: NSObject, WKScriptMessageHandler, NSWindowDelegate 
         panel.hidesOnDeactivate = false
         panel.delegate = self
         panel.contentView = web
-        panel.setFrameAutosaveName("Radio Menu stream")
+        panel.setFrameAutosaveName(Self.frameName)
         self.panel = panel
         return panel
+    }
+
+    /// Shows the video window, or hides it while leaving it running (audio only).
+    private func present() {
+        guard let panel, let web else { return }
+        // WebKit winds down pages in windows nobody can see. A hidden player has to keep going.
+        if web.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
+            web.setValue(showsVideo, forKey: "windowOcclusionDetectionEnabled")
+        }
+        if showsVideo {
+            if let shownFrame { panel.setFrame(shownFrame, display: false) }
+            shownFrame = nil
+            panel.setFrameAutosaveName(Self.frameName)
+            panel.ignoresMouseEvents = false
+            panel.hasShadow = true
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel.alphaValue = 1
+        } else {
+            if shownFrame == nil { shownFrame = panel.frame }
+            panel.setFrameAutosaveName("") // remember where the video window was, not the hidden one
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.hasShadow = false
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            // Big enough (in pixels) for full-resolution video. A smaller player makes Twitch step its
+            // quality down mid-stream, and a hidden player can stall at that switch.
+            let scale = panel.backingScaleFactor
+            panel.setContentSize(NSSize(width: 1920 / scale, height: 1080 / scale))
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -220,8 +271,15 @@ final class WebStreamPlayer: NSObject, WKScriptMessageHandler, NSWindowDelegate 
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let text = message.body as? String else { return }
+        if text.hasPrefix("probe ") { log(text); return }
         switch text {
-        case "playing": onPlaying?()
+        case "playing":
+            onPlaying?()
+            if probe {
+                web?.evaluateJavaScript("window.tw ? JSON.stringify(tw.getQualities().map(q => q.group + '/' + q.name)) : 'n/a'") { r, _ in
+                    log("probe qualities \(r ?? "?")")
+                }
+            }
         case "offline": onFailed?("Not live right now")
         default:
             // YouTube's player error codes
@@ -235,6 +293,28 @@ final class WebStreamPlayer: NSObject, WKScriptMessageHandler, NSWindowDelegate 
     }
 
     // MARK: Pages
+
+    /// For audio only: the page (and the player inside it) always hears that it's visible and focused.
+    private static let alwaysOnScreen = """
+    (() => {
+      const pretend = (key, value) => {
+        try { Object.defineProperty(document, key, { get: () => value, configurable: true }) } catch (e) {}
+      };
+      pretend('hidden', false); pretend('webkitHidden', false);
+      pretend('visibilityState', 'visible'); pretend('webkitVisibilityState', 'visible');
+      document.hasFocus = () => true;
+      const swallow = e => { if (e.target === document || e.target === window) e.stopImmediatePropagation() };
+      for (const type of ['visibilitychange', 'webkitvisibilitychange', 'blur']) window.addEventListener(type, swallow, true);
+    })();
+    """
+
+    private static let probeScript = """
+    setInterval(() => {
+      const all = [...document.querySelectorAll('video')];
+      if (all.length) webkit.messageHandlers.radio.postMessage('probe ' + location.host + ' ' + all.map(v =>
+        't=' + v.currentTime.toFixed(1) + (v.paused ? ' paused' : '') + ' ' + v.videoWidth + 'x' + v.videoHeight).join(' | '));
+    }, 4000);
+    """
 
     /// YouTube wants embedded players to say which app they're in.
     private static let origin = URL(string: "https://local.radiomenu/")!

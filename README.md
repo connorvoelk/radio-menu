@@ -53,7 +53,12 @@ Each station's tile and macOS's Now Playing show the current song where the stat
 
 ## Streams
 
-YouTube and Twitch only allow their streams to play in their own player, kept visible. So a stream plays in a small video window in the corner of the screen. You can drag it, resize it, or close it to stop. A channel link (like `youtube.com/@LofiGirl` or `twitch.tv/name`) plays whatever the channel is streaming live. A video link plays that video.
+A stream plays in YouTube's or Twitch's own player, shown as a small video window in the corner of the screen. You can drag it, resize it, or close it to stop. A channel link (like `youtube.com/@LofiGirl` or `twitch.tv/name`) plays whatever the channel is streaming live. A video link plays that video.
+
+To hear streams without the video, turn off **Show the video window** in Settings › Streams. The player then keeps running in an invisible window, and the page is told it's still on screen. Two things to know:
+
+- YouTube's and Twitch's terms ask for their players to stay visible, and this works around that. It's off unless you turn it on.
+- The hidden player still downloads the video, at full quality on Twitch (a smaller player makes Twitch lower the quality mid-stream, and a hidden player can stall when it does). So it uses as much data as watching.
 
 ## Spotify in the background
 
@@ -100,5 +105,11 @@ open "build/Radio Menu.app"
 ```
 
 Requires Xcode / Swift 5.9+ and macOS 14+.
+
+`build.sh` signs the app with your Apple Development certificate if you have one. It's free with any Apple ID, no paid membership needed: in Xcode, open **Settings › Accounts**, add your Apple ID, then choose **Manage Certificates › + › Apple Development**. With it, macOS remembers the permissions you give Radio Menu (such as controlling Spotify) from one build to the next. Without it, the app is signed ad hoc and macOS may ask again after each build. The first signed build may ask to use your keychain; choose **Always Allow**.
+
+## Sharing
+
+Apps from outside the App Store open without a warning only when they're notarized by Apple, and that needs the paid Apple Developer Program. Radio Menu isn't notarized. So to run a copy someone else built, open it once, then go to **System Settings › Privacy & Security** and choose **Open Anyway**. Or build it yourself with the steps above.
 
 Not affiliated with Rockstar Games, Spotify, YouTube, Twitch, Spinitron, or any of the radio stations. Station logos are loaded from each station's own website or its Spinitron page.

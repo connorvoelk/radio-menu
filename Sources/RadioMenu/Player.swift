@@ -20,6 +20,16 @@ final class Player: ObservableObject {
     @Published private(set) var shuffle = UserDefaults.standard.object(forKey: "shuffle") as? Bool ?? true
     /// Test mode: run everything silently.
     var muted = false { didSet { stream.muted = muted; web.muted = muted } }
+    /// Off: YouTube and Twitch streams play as audio only, with their player hidden.
+    var showsStreamVideo: Bool {
+        get { web.showsVideo }
+        set { web.showsVideo = newValue }
+    }
+    /// For testing: log how far web streams have played.
+    var probeStreams: Bool {
+        get { web.probe }
+        set { web.probe = newValue }
+    }
 
     /// When connected with playback access, Spotify plays through Spotify Connect (no window).
     var spotifyAccount: SpotifyAccount?
@@ -84,6 +94,9 @@ final class Player: ObservableObject {
         songTimer?.invalidate()
         log("play → \(channel.name)")
         leave(previous, for: channel)
+        // Spotify playing on its own (started from its window, say) stops too: one thing at a time.
+        // Muted test runs leave it alone.
+        if previous == nil, !isSpotify(channel), !muted { spotify { await Spotify.pause() } }
 
         switch channel.target {
         case .stream(let url, let feed):
@@ -197,7 +210,7 @@ final class Player: ObservableObject {
     /// Spotify says it's playing. If the radio is on, either Radio Menu's own late command
     /// caused it (pause Spotify again) or the user started Spotify (the radio steps aside).
     private func spotifyStartedPlaying() {
-        guard let current, !isSpotify(current) else { return }
+        guard let current, !isSpotify(current), !muted else { return }
         if spotifyBusy {
             log("spotify started under \(current.name); pausing it")
             spotify { await Spotify.pause() }

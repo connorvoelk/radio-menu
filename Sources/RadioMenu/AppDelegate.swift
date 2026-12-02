@@ -69,6 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--tune"), i + 1 < args.count, let n = Int(args[i + 1]) {
             player.muted = args.contains("--mute")
+            if args.contains("--audio-only") { player.showsStreamVideo = false }
+            player.probeStreams = args.contains("--probe")
             let tab = args.firstIndex(of: "--tab").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "radio"
             if let k = args.firstIndex(of: "--link"), k + 1 < args.count, // test any stream link
                let channel = WebStream.channels(from: [.init(name: "Test", url: args[k + 1])]).first {
@@ -106,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keys = newKeys
         if hotkeyChanged { registerHotkey(announceProblems: new != nil) }
         library.configure(config)
+        player.showsStreamVideo = config.streamVideo
         model.sourceIndex = min(model.sourceIndex, max(library.sources.count - 1, 0))
         if new == nil { settings?.reload(config) }
         log("hotkey \(keys.hotKeyLabel), \(library.sources.map(\.title).joined(separator: " / "))")

@@ -13,7 +13,15 @@ ICONSET="$(mktemp -d)/AppIcon.iconset"
 .build/release/RadioMenu --iconset "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
-codesign --force --sign - "$APP" >/dev/null
+# Sign with your Apple Development certificate if you have one (free with any Apple ID: Xcode >
+# Settings > Accounts > Manage Certificates > +). macOS then remembers the permissions you give
+# Radio Menu across rebuilds. Without one the app is signed ad hoc, and macOS asks again after each build.
+# SIGN_IDENTITY picks a certificate by name or SHA-1 hash, or "-" for ad hoc.
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development/ { print $2; exit }')}"
+if ! codesign --force --sign "${IDENTITY:--}" "$APP" >/dev/null 2>&1; then
+    echo "Signing with your certificate failed, so signing ad hoc instead." >&2
+    codesign --force --sign - "$APP" >/dev/null
+fi
 # Tell Launch Services about the new build, so its icon shows up (in Now Playing too).
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" || true
 echo "Built $APP"

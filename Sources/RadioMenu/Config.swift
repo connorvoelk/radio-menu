@@ -20,6 +20,8 @@ struct Config: Codable, Equatable {
     var stations = LiveStations.defaults
     /// YouTube and Twitch live streams for the Streams tab.
     var streams = WebStream.defaults
+    /// Show streams' video window. Off = audio only, with the player hidden.
+    var streamVideo = true
     /// Client ID of your app at developer.spotify.com/dashboard; lets the Spotify tab list your playlists.
     var spotifyClientId = ""
     /// Extra Spotify links to show in the Spotify tab.
@@ -46,6 +48,7 @@ struct Config: Codable, Equatable {
         spotifyClientId = try c.decodeIfPresent(String.self, forKey: .spotifyClientId) ?? d.spotifyClientId
         spotify = try c.decodeIfPresent([String].self, forKey: .spotify) ?? d.spotify
         spotifyLimit = max(0, try c.decodeIfPresent(Int.self, forKey: .spotifyLimit) ?? d.spotifyLimit)
+        streamVideo = try c.decodeIfPresent(Bool.self, forKey: .streamVideo) ?? d.streamVideo
         if let streams = try c.decodeIfPresent([WebStream.Entry].self, forKey: .streams) {
             self.streams = streams
         } else if !sources.contains("streams") {
@@ -55,7 +58,7 @@ struct Config: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case hotkey, previousKeys, nextKeys, previousTabKeys, nextTabKeys, toggleKeys, shuffleKeys, closeKeys
-        case autoPlayDelay, sources, stations, streams, spotifyClientId, spotify, spotifyLimit
+        case autoPlayDelay, sources, stations, streams, streamVideo, spotifyClientId, spotify, spotifyLimit
     }
 
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -106,14 +109,14 @@ struct Config: Codable, Equatable {
             ("previousTabKeys", j(previousTabKeys)), ("nextTabKeys", j(nextTabKeys)), ("toggleKeys", j(toggleKeys)),
             ("shuffleKeys", j(shuffleKeys)), ("closeKeys", j(closeKeys)),
             ("autoPlayDelay", String(format: "%g", autoPlayDelay)), ("sources", j(sources)),
-            ("stations", list(stationLines)), ("streams", list(streamLines)),
+            ("stations", list(stationLines)), ("streams", list(streamLines)), ("streamVideo", streamVideo ? "true" : "false"),
             ("spotifyClientId", j(spotifyClientId)), ("spotify", j(spotify)), ("spotifyLimit", "\(spotifyLimit)"),
             ("_help", j(Self.helpText)),
         ]
         return "{\n" + lines.map { "  \(j($0.0)): \($0.1)" }.joined(separator: ",\n") + "\n}\n"
     }
 
-    static let helpText = "Easiest to change in Radio Menu's Settings window (menu bar icon > Settings…). Editing by hand: choose Reload Settings afterwards. hotkey: a key with modifiers (\"ctrl+option+r\"), a function key (\"f5\"), or modifiers alone (\"ctrl+cmd\"). Key names: a-z, 0-9, left, right, up, down, tab, space, return, escape, delete, f1-f20, keypad0-keypad9, home, end, pageup, pagedown, and ` [ ] , . / ; ' - =. sources (tabs, in order): leonida, spotify, radio, streams. stations: name and stream link (direct, .pls or .m3u), plus optional frequency, city, logo, logoBackground (\"#RRGGBB\"), logoCrop ([x, y, width, height] as fractions) and nowPlaying (a spinitron.com/CALLSIGN page). streams: name and a YouTube or Twitch link. spotifyLimit: how many recently played items the Spotify tab shows (0 = all)."
+    static let helpText = "Easiest to change in Radio Menu's Settings window (menu bar icon > Settings…). Editing by hand: choose Reload Settings afterwards. hotkey: a key with modifiers (\"ctrl+option+r\"), a function key (\"f5\"), or modifiers alone (\"ctrl+cmd\"). Key names: a-z, 0-9, left, right, up, down, tab, space, return, escape, delete, f1-f20, keypad0-keypad9, home, end, pageup, pagedown, and ` [ ] , . / ; ' - =. sources (tabs, in order): leonida, spotify, radio, streams. stations: name and stream link (direct, .pls or .m3u), plus optional frequency, city, logo, logoBackground (\"#RRGGBB\"), logoCrop ([x, y, width, height] as fractions) and nowPlaying (a spinitron.com/CALLSIGN page). streams: name and a YouTube or Twitch link. streamVideo: false plays streams as audio only. spotifyLimit: how many recently played items the Spotify tab shows (0 = all)."
 }
 
 /// The keys used while the strip is open, for listing in Settings.

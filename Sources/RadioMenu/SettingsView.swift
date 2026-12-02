@@ -719,6 +719,18 @@ private struct StreamsPane: View {
             }
 
             Section {
+                Toggle("Show the video window", isOn: $model.config.streamVideo)
+            } header: {
+                Text("Playing")
+            } footer: {
+                Text("Turn this off to hear streams without their video. The player keeps running out of sight, "
+                     + "and the site is told it's on screen. It still downloads the video, so it uses as much data "
+                     + "as watching. YouTube's and Twitch's rules ask apps to keep their player visible, so this "
+                     + "goes against them.")
+                    .footnote()
+            }
+
+            Section {
                 HStack {
                     TextField("Stream link", text: $link, prompt: Text("Paste a YouTube or Twitch link"))
                         .textFieldStyle(.roundedBorder).labelsHidden()
@@ -731,8 +743,7 @@ private struct StreamsPane: View {
                 Text("Add a stream")
             } footer: {
                 Text("A channel link (like youtube.com/@LofiGirl or twitch.tv/name) plays whatever it's streaming live. "
-                     + "Streams play in a small video window you can drag, resize or close: YouTube and Twitch only "
-                     + "allow their streams to play in their own player, kept visible, so they can't be audio-only.")
+                     + "Streams play in a small video window you can drag, resize or close, unless you turn it off above.")
                     .footnote()
             }
         }
