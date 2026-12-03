@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var eventMonitor: Any?
     private var dwell: DispatchWorkItem?
     private var pressedAt = Date.distantPast
+    /// Set when Return turns the selected station off: closing the strip then leaves it off,
+    /// until you move to another tile.
+    private var keepOff = false
     /// Whether Spotify was the app in front when the strip opened (then it's fine for it to be).
     private var spotifyWasFront = false
     /// Lets the pre-tuned stations go a little after the strip closes (reopening keeps them).
@@ -97,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let j = args.firstIndex(of: "--quit-after"), j + 1 < args.count, let s = Double(args[j + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + s) { NSApp.terminate(nil) }
             }
+        } else if args.contains("--turn-off-test") {
+            testTurnOff()
         } else if let i = args.firstIndex(of: "--settings-snapshot"), i + 1 < args.count {
             snapshotSettings(into: URL(fileURLWithPath: args[i + 1]))
         } else if let i = args.firstIndex(of: "--tab-switch-frames"), i + 1 < args.count {
@@ -354,6 +359,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Test hook (muted): turns a radio station off with Return, then closes the strip each way,
+    /// and prints whether it stayed off. Moving to another tile first should still tune in.
+    private func testTurnOff() {
+        player.muted = true
+        guard let radio = library.sources.firstIndex(where: { $0.id == "radio" }) else { return }
+        let first = library.sources[radio].channels[0]
+        var results: [String] = []
+        func open(sticky: Bool) {
+            player.play(first)
+            show(sticky: sticky, on: "radio")
+            model.jump(source: radio, position: 0)
+            pressedAt = .distantPast
+        }
+        func report(_ name: String, expectOn: Bool) {
+            let on = player.current != nil
+            results.append("\(on == expectOn ? "PASS" : "FAIL")  \(name): \(on ? "playing \(player.current!.name)" : "off")")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            open(sticky: false); self.toggleSelected(); self.hotKeyUp()
+            report("turn off, then let go of the hotkey", expectOn: false)
+            open(sticky: true); self.toggleSelected(); self.hotKeyDown()
+            report("turn off, then tap the hotkey again", expectOn: false)
+            open(sticky: false); self.toggleSelected(); self.step(1); self.hotKeyUp()
+            report("turn off, move to the next tile, then let go", expectOn: true)
+            self.player.turnOff()
+            results.forEach { print($0) }
+            NSApp.terminate(nil)
+        }
+    }
+
     /// Test hook: opens Settings and saves a picture of each pane, then quits.
     private func snapshotSettings(into folder: URL) {
         openSettings()
@@ -429,7 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func hotKeyDown() {
         if model.isVisible {
-            if model.sticky { playSelected(); hide() } // tap again to tune and close
+            if model.sticky { tuneOnClose(); hide() } // tap again to tune and close
             return                                      // ignore key-repeat while held
         }
         pressedAt = Date()
@@ -441,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Date().timeIntervalSince(pressedAt) < 0.25 {
             model.sticky = true
         } else {
-            playSelected()
+            tuneOnClose()
             hide()
         }
     }
@@ -451,6 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `on` opens a particular tab (by source id) instead of the one playing or last used.
     private func show(sticky: Bool, on sourceID: String? = nil) {
         guard !model.isVisible else { return }
+        keepOff = false
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
         let inset = max(screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
@@ -520,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func step(_ delta: Int) {
         guard let n = currentSource?.channels.count, n > 0 else { return }
         model.position += delta
+        keepOff = false
         scheduleAutoPlay()
     }
 
@@ -532,6 +569,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let src = library.sources[s]
         let p = player.current.flatMap { src.channels.firstIndex(of: $0) } ?? model.remembered[src.id] ?? 0
         model.switchTab(to: s, position: p)
+        keepOff = false
         scheduleAutoPlay() // changing tab tunes in too, after the same pause as browsing
     }
 
@@ -557,7 +595,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func playSelected() {
         dwell?.cancel()
+        keepOff = false
         if let ch = selectedChannel { player.play(ch) }
+    }
+
+    /// Closing the strip keeps the selected station, unless you just turned it off.
+    private func tuneOnClose() {
+        if keepOff { dwell?.cancel() } else { playSelected() }
     }
 
     /// Return: turn the selected station on, or off if it's the one playing.
@@ -566,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let ch = selectedChannel else { return }
         if ch == player.current {
             player.turnOff()
+            keepOff = true
         } else {
             player.play(ch)
             if model.sticky { hide() }
