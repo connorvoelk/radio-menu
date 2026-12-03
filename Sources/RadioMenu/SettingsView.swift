@@ -357,97 +357,157 @@ private struct SpotifyPane: View {
 
     private var account: SpotifyAccount { model.library.spotifyAccount }
 
+    private var clientID: String { model.config.spotifyClientId }
+    /// Spotify Client IDs are 32 hexadecimal characters.
+    private var clientIDLooksRight: Bool {
+        clientID.count == 32 && clientID.allSatisfy(\.isHexDigit)
+    }
+
     var body: some View {
         Form {
-            Section {
-                HStack(spacing: 10) {
-                    Image(systemName: statusIcon).foregroundStyle(statusColor).font(.title2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(statusTitle).font(.headline)
-                        Text(statusDetail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                HStack {
-                    if !account.isConnected {
-                        Button("Connect Spotify") { model.connectSpotify() }
-                            .disabled(model.config.spotifyClientId.trimmingCharacters(in: .whitespaces).count != 32)
-                    } else {
-                        if !account.canControlPlayback || !account.canReadHistory {
-                            Button("Reconnect") { model.connectSpotify() }
-                        }
-                        Button("Disconnect") { model.disconnectSpotify() }
-                    }
-                }
+            if account.isConnected {
+                statusSection
+            } else {
+                setupSection
             }
-
-            Section {
-                Picker("Show", selection: $model.config.spotifyLimit) {
-                    ForEach(Array(Set([10, 20, 30, 50, 100, model.config.spotifyLimit]).subtracting([0])).sorted(),
-                            id: \.self) { n in
-                        Text("The \(n) most recently played").tag(n)
+            libraryOptions
+            if account.isConnected {
+                Section {
+                    LabeledContent("Client ID") {
+                        Text(clientID).textSelection(.enabled).font(.system(.body, design: .monospaced))
                     }
-                    Text("Everything in your library").tag(0)
+                    Button("Open Spotify Developer Dashboard") { NSWorkspace.shared.open(SpotifyAccount.dashboardURL) }
+                } header: {
+                    Text("Your Spotify developer app")
+                } footer: {
+                    Text("To use a different developer app, disconnect first.").footnote()
                 }
-            } header: {
-                Text("Spotify tab")
-            } footer: {
-                Text("Playlists, albums and artists you've played lately come first, newest first, then the rest of "
-                     + "your library. It catches up when the strip closes, so tiles never move while you're browsing.")
-                    .footnote()
-            }
-
-            Section {
-                LabeledContent("Client ID") {
-                    TextField("Client ID", text: $model.config.spotifyClientId)
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-                }
-                LabeledContent("Redirect URI") {
-                    HStack {
-                        Text(SpotifyAccount.redirectURI).textSelection(.enabled).font(.system(.callout, design: .monospaced))
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(SpotifyAccount.redirectURI, forType: .string)
-                        } label: { Image(systemName: "doc.on.doc") }
-                            .buttonStyle(.borderless)
-                            .help("Copy")
-                    }
-                }
-                Button("Open Spotify Developer Dashboard") { NSWorkspace.shared.open(SpotifyAccount.dashboardURL) }
-            } header: {
-                Text("Your Spotify developer app")
-            } footer: {
-                Text("On the dashboard choose Create app, tick Web API, and add the Redirect URI above. Then paste "
-                     + "the app's Client ID here. Spotify only runs these apps while the account that owns them has Premium.")
-                    .footnote()
-            }
-
-            Section {
-                ForEach(model.config.spotify, id: \.self) { link in
-                    HStack {
-                        Text(link).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Button(role: .destructive) { model.config.spotify.removeAll { $0 == link } } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                HStack {
-                    TextField("Spotify link", text: $newLink, prompt: Text("Paste a Spotify playlist, album or artist link"))
-                        .textFieldStyle(.roundedBorder).labelsHidden()
-                        .onSubmit(addLink)
-                    Button("Add", action: addLink).disabled(newLink.isEmpty)
-                }
-                if let linkProblem { Text(linkProblem).foregroundStyle(.red).font(.caption) }
-            } header: {
-                Text("More in the Spotify tab")
-            } footer: {
-                Text("In Spotify: Share › Copy link. These always show, after your recent ones.").footnote()
             }
         }
         .formStyle(.grouped)
+        // Pasting often brings a space or line break along.
+        .onChange(of: model.config.spotifyClientId) { _, new in
+            let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed != new { model.config.spotifyClientId = trimmed }
+        }
+    }
+
+    /// Not connected yet: the whole setup, in order, with each step's controls right in it.
+    private var setupSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Image(systemName: "music.note").foregroundStyle(.secondary).font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Connect Spotify").font(.headline)
+                    Text("Spotify stations already play, but Spotify's window pops up each time. Once connected, they "
+                         + "play in the background and the Spotify tab lists your playlists. It takes about two minutes.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            SetupStep(number: 1, done: false,
+                      text: "Open the Spotify Developer Dashboard, sign in, and choose **Create app**.") {
+                Button("Open Spotify Developer Dashboard") { NSWorkspace.shared.open(SpotifyAccount.dashboardURL) }
+            }
+            SetupStep(number: 2, done: false,
+                      text: "Give it any name and description, and add this as its **Redirect URI**:") {
+                HStack {
+                    Text(SpotifyAccount.redirectURI).textSelection(.enabled).font(.system(.callout, design: .monospaced))
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(SpotifyAccount.redirectURI, forType: .string)
+                    } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        .controlSize(.small)
+                }
+            }
+            SetupStep(number: 3, done: false,
+                      text: "Where it asks which APIs you'll use, tick **Web API**. Accept the terms and choose **Save**.") {
+                EmptyView()
+            }
+            SetupStep(number: 4, done: clientIDLooksRight,
+                      text: "Spotify then shows your app's page. Copy its **Client ID** and paste it here:") {
+                TextField("Client ID", text: $model.config.spotifyClientId, prompt: Text("Client ID"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+                if !clientID.isEmpty && !clientIDLooksRight {
+                    Text("That doesn't look like a Client ID, which is 32 letters and numbers. Copy the one shown under **Client ID** on your app's page.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            SetupStep(number: 5, done: false,
+                      text: "Choose **Connect Spotify**, then approve in your browser.") {
+                HStack(spacing: 10) {
+                    Button("Connect Spotify") { model.connectSpotify() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!clientIDLooksRight)
+                    if !clientIDLooksRight {
+                        Text("Paste your Client ID in step 4 first.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } footer: {
+            Text("Spotify only runs developer apps while the account that owns them has Premium.").footnote()
+        }
+    }
+
+    private var statusSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Image(systemName: statusIcon).foregroundStyle(statusColor).font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(statusTitle).font(.headline)
+                    Text(statusDetail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack {
+                if !account.canControlPlayback || !account.canReadHistory {
+                    Button("Reconnect") { model.connectSpotify() }.buttonStyle(.borderedProminent)
+                }
+                Button("Disconnect") { model.disconnectSpotify() }
+            }
+        }
+    }
+
+    @ViewBuilder private var libraryOptions: some View {
+        Section {
+            Picker("Show", selection: $model.config.spotifyLimit) {
+                ForEach(Array(Set([10, 20, 30, 50, 100, model.config.spotifyLimit]).subtracting([0])).sorted(),
+                        id: \.self) { n in
+                    Text("The \(n) most recently played").tag(n)
+                }
+                Text("Everything in your library").tag(0)
+            }
+        } header: {
+            Text("Spotify tab")
+        } footer: {
+            Text("Playlists, albums and artists you've played lately come first, newest first, then the rest of "
+                 + "your library. It catches up when the strip closes, so tiles never move while you're browsing.")
+                .footnote()
+        }
+
+        Section {
+            ForEach(model.config.spotify, id: \.self) { link in
+                HStack {
+                    Text(link).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button(role: .destructive) { model.config.spotify.removeAll { $0 == link } } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            HStack {
+                TextField("Spotify link", text: $newLink, prompt: Text("Paste a Spotify playlist, album or artist link"))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
+                    .onSubmit(addLink)
+                Button("Add", action: addLink).disabled(newLink.isEmpty)
+            }
+            if let linkProblem { Text(linkProblem).foregroundStyle(.red).font(.caption) }
+        } header: {
+            Text("More in the Spotify tab")
+        } footer: {
+            Text("In Spotify: Share › Copy link. These always show, after your recent ones.").footnote()
+        }
     }
 
     private func addLink() {
@@ -460,17 +520,10 @@ private struct SpotifyPane: View {
         newLink = ""
     }
 
-    private var statusIcon: String {
-        !account.isConnected ? "xmark.circle" : account.canControlPlayback ? "checkmark.circle.fill" : "exclamationmark.circle"
-    }
-    private var statusColor: Color { !account.isConnected ? .secondary : account.canControlPlayback ? .green : .orange }
-    private var statusTitle: String {
-        !account.isConnected ? "Not connected" : account.canControlPlayback ? "Connected" : "Connected, but not for playback"
-    }
+    private var statusIcon: String { account.canControlPlayback ? "checkmark.circle.fill" : "exclamationmark.circle" }
+    private var statusColor: Color { account.canControlPlayback ? .green : .orange }
+    private var statusTitle: String { account.canControlPlayback ? "Connected" : "Connected, but not for playback" }
     private var statusDetail: String {
-        if !account.isConnected {
-            return "Spotify stations still play, but Spotify's window may pop up, and the Spotify tab can't list your playlists."
-        }
         if !account.canControlPlayback {
             return "Reconnect once to let Radio Menu start stations without showing Spotify."
         }
@@ -723,10 +776,10 @@ private struct StreamsPane: View {
             } header: {
                 Text("Playing")
             } footer: {
-                Text("Turn this off to hear streams without their video. The player keeps running out of sight, "
-                     + "and the site is told it's on screen. It still downloads the video, so it uses as much data "
-                     + "as watching. YouTube's and Twitch's rules ask apps to keep their player visible, so this "
-                     + "goes against them.")
+                Text("Please leave this on. YouTube's and Twitch's rules require their player to stay visible, so "
+                     + "turning it off breaks them. If you turn it off anyway, streams play without their video: the "
+                     + "player keeps running out of sight, and the site is told it's on screen. It still downloads "
+                     + "the video, so it uses as much data as watching.")
                     .footnote()
             }
 
@@ -792,6 +845,32 @@ private struct StreamsPane: View {
             link = ""
             adding = false
         }
+    }
+}
+
+/// One numbered step of setting up Spotify, with whatever it needs (a button, a field) underneath.
+private struct SetupStep<Content: View>: View {
+    let number: Int
+    let done: Bool
+    let text: LocalizedStringKey
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Group {
+                if done { Image(systemName: "checkmark") } else { Text("\(number)") }
+            }
+            .font(.callout.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(Circle().fill(done ? Color.green : Color.accentColor))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text).fixedSize(horizontal: false, vertical: true)
+                content
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
     }
 }
 

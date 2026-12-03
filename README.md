@@ -4,10 +4,13 @@
 
 A menu-bar radio for your Mac, inspired by the in-car radio picker in GTA VI. A strip of station tiles drops down across the top of the screen over a dark blur. Flip through it and the station starts playing.
 
+![The Radio Menu strip, showing the Leonida Radio tab with Vice City FM playing](docs/screenshot.png)
+
 ## Install
 
 1. Download the latest **Radio-Menu-*.zip** from [Releases](https://github.com/connorvoelk/radio-menu/releases/latest), open it, and drag **Radio Menu** into Applications.
 2. Open it. macOS warns that Apple could not verify it, because Radio Menu isn't notarized (that needs Apple's paid developer program). Choose **Done**, then go to **System Settings › Privacy & Security** and choose **Open Anyway**. You only do this once.
+3. To play Spotify stations in the background, [connect Spotify](#connecting-spotify). It takes about two minutes and needs Spotify Premium. Radio stations and streams work without it.
 
 It needs macOS 14 or later, on an Apple silicon or Intel Mac. Or build it yourself (below).
 
@@ -62,10 +65,11 @@ Each station's tile and macOS's Now Playing show the current song where the stat
 
 A stream plays in YouTube's or Twitch's own player, shown as a small video window in the corner of the screen. You can drag it, resize it, or close it to stop. A channel link (like `youtube.com/@LofiGirl` or `twitch.tv/name`) plays whatever the channel is streaming live. A video link plays that video.
 
-To hear streams without the video, turn off **Show the video window** in Settings › Streams. The player then keeps running in an invisible window, and the page is told it's still on screen. Two things to know:
+Please leave **Show the video window** (in Settings › Streams) on. YouTube's and Twitch's rules require their players to stay visible, so turning it off breaks them.
 
-- YouTube's and Twitch's terms ask for their players to stay visible, and this works around that. It's off unless you turn it on.
-- The hidden player still downloads the video, at full quality on Twitch (a smaller player makes Twitch lower the quality mid-stream, and a hidden player can stall when it does). So it uses as much data as watching.
+The option is there if you turn it off anyway. Streams then play without their video: the player keeps running in an invisible window, and the page is told it's still on screen.
+
+The hidden player still downloads the video, at full quality on Twitch (a smaller player makes Twitch lower the quality mid-stream, and a hidden player can stall when it does). So it uses as much data as watching.
 
 ## Spotify in the background
 
@@ -75,15 +79,20 @@ Without a connection, Radio Menu tells the Spotify app what to play directly (ma
 
 ## Connecting Spotify
 
-You register a free Spotify developer app (about two minutes):
+Spotify stations play without this, but Spotify's window pops up each time you pick one. Once connected, they play in the background, and the Spotify tab lists your own playlists.
 
-1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and choose **Create app**.
-2. Give it any name and description. Add this **Redirect URI** exactly: `http://127.0.0.1:43821/callback`
-3. Under the APIs it will use, tick **Web API** (nothing else is needed).
-4. Save, then copy the app's **Client ID**.
-5. In Radio Menu, open **Settings… › Spotify**, paste the Client ID, choose **Connect**, and approve access in your browser.
+Spotify doesn't let apps like this connect on their own, so you make a free Spotify developer app for Radio Menu to use. It takes about two minutes. The same steps are in Radio Menu under **Settings… › Spotify**.
 
-If you connected with an earlier version, Settings › Spotify shows **Reconnect**. Choose it once to approve the newer access: playing in the background, and seeing what you've played recently. Until then, the Spotify tab only knows what you've played from Radio Menu itself.
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), sign in, and choose **Create app**.
+2. Give it any name and description, and add this as its **Redirect URI**:
+   ```
+   http://127.0.0.1:43821/callback
+   ```
+3. Where it asks which APIs you'll use, tick **Web API**. Accept the terms and choose **Save**.
+4. Spotify then shows your app's page. Copy its **Client ID**, then in Radio Menu open **Settings… › Spotify** (⌘, from the menu-bar icon) and paste it into step 4.
+5. Choose **Connect Spotify**, then approve in your browser.
+
+If you connected with an earlier version, Settings › Spotify shows **Reconnect**. Choose it once to approve the newer access: playing in the background, and seeing what you've played recently.
 
 Notes:
 

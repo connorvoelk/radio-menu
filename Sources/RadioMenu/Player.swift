@@ -88,6 +88,8 @@ final class Player: ObservableObject {
         generation += 1
         let gen = generation
         current = channel
+        // Spotify can take a moment to change playlist, and asked straight away it still names the old song.
+        let shownBefore = isSpotify(previous) ? songTitle.map { (title: $0, artist: songArtist ?? "") } : nil
         songTitle = nil
         songArtist = nil
         buffering = true
@@ -116,7 +118,14 @@ final class Player: ObservableObject {
                     return
                 }
                 self.started()
-                self.poll(gen, every: 4) { await AppleScript.nowPlaying(app: "Spotify") }
+                let switchedAt = Date()
+                self.poll(gen, every: 4, recheckAfter: shownBefore == nil ? nil : 1.5) {
+                    guard let song = await AppleScript.nowPlaying(app: "Spotify") else { return nil }
+                    // The previous playlist's song, reported before Spotify has switched: wait for the new one.
+                    if let old = shownBefore, song.title == old.title, song.artist == old.artist,
+                       Date().timeIntervalSince(switchedAt) < 6 { return nil }
+                    return song
+                }
             }
         case .web(let site):
             clearNowPlaying() // the site's player shows itself in Now Playing
@@ -338,7 +347,7 @@ final class Player: ObservableObject {
         publishNowPlaying()
     }
 
-    private func poll(_ gen: Int, every seconds: TimeInterval,
+    private func poll(_ gen: Int, every seconds: TimeInterval, recheckAfter: TimeInterval? = nil,
                       _ fetch: @escaping () async -> (title: String, artist: String)?) {
         songTimer?.invalidate()
         let tick = { [weak self] in
@@ -352,6 +361,7 @@ final class Player: ObservableObject {
             }
         }
         tick()
+        if let recheckAfter { DispatchQueue.main.asyncAfter(deadline: .now() + recheckAfter) { tick() } }
         songTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { _ in tick() }
     }
 }
