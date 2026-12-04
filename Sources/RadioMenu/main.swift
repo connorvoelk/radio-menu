@@ -166,6 +166,10 @@ func renderSnapshot(to path: String, tab: Int, position: Int, playing: Bool, cov
         .init(id: "spotify", title: "SPOTIFY", channels: []),
         .init(id: "radio", title: "RADIO", channels: LiveStations.channels(from: LiveStations.defaults)),
     ]
+    if CommandLine.arguments.contains("--one-source") { // the strip with a single source turned on
+        library.sources = [library.sources[tab]]
+        model.jump(source: 0, position: position)
+    }
     library.artwork = covers
     let player = Player()
     if playing, library.sources.indices.contains(tab), !library.sources[tab].channels.isEmpty {

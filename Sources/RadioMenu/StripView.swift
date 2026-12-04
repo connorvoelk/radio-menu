@@ -264,7 +264,7 @@ struct TileArt: View {
     }
 }
 
-/// Vertical tab list joined by a rail; the active tab gets a ring with an up/down glyph.
+/// Vertical tab list joined by a rail; the active tab gets a ring with an up/down glyph (left out when there's only one).
 struct SourceTabs: View {
     let titles: [String]
     let active: Int
@@ -277,18 +277,20 @@ struct SourceTabs: View {
                         .font(.system(size: 13, weight: .bold).width(.condensed))
                         .tracking(0.5)
                         .opacity(i == active ? 1 : 0.5)
-                    ZStack {
-                        if i == active {
-                            Circle().fill(Color.black.opacity(0.75))
-                            Circle().stroke(Color.white, lineWidth: 1.5)
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.system(size: 8, weight: .heavy))
-                        } else {
-                            Circle().fill(Color.white).frame(width: 6, height: 6)
+                    if titles.count > 1 { // with one source there's nothing to switch to
+                        ZStack {
+                            if i == active {
+                                Circle().fill(Color.black.opacity(0.75))
+                                Circle().stroke(Color.white, lineWidth: 1.5)
+                                Image(systemName: "arrow.up.arrow.down")
+                                    .font(.system(size: 8, weight: .heavy))
+                            } else {
+                                Circle().fill(Color.white).frame(width: 6, height: 6)
+                            }
                         }
+                        .frame(width: 20, height: 20)
+                        .frame(width: 22, height: 22)
                     }
-                    .frame(width: 20, height: 20)
-                    .frame(width: 22, height: 22)
                 }
             }
         }

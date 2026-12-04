@@ -25,14 +25,14 @@ Versions before 0.4.0 can't update themselves: quit the old one and replace it i
 - **Hold ⌥Tab** to drop the strip down. Swipe left and right with two fingers (or use ← → / A D / Q E) to browse. Let go to keep the station.
 - **Tap ⌥Tab** (or choose *Open* from the menu-bar icon) to keep the strip open. Esc or a click below the strip closes it.
 - Resting on a tile for a moment starts it playing, so you can flip through stations.
-- **Swipe up or down** (or press ↑ ↓) to switch tabs. The tab's station starts playing too, after the same short pause.
+- **Swipe up or down** (or press ↑ ↓) to switch sources. The source's station starts playing too, after the same short pause.
 - **Return** turns the selected station on, or off if it's the one playing.
 - **S** turns shuffle on or off. With shuffle on, Spotify stations start on a random song.
 - While the radio is on, your keyboard's **play/pause** key pauses and resumes it, and **⏭ ⏮** change station.
 
 Every key can be changed in **Settings…** (⌘, from the menu-bar icon). The hotkey can be a key with modifiers (⌃⌥R), a function key on its own (F5), or two or more modifiers on their own (⌃⌘). Holding modifiers on their own needs no extra permission.
 
-## Tabs
+## Sources
 
 - **Leonida Radio**: the 21 GTA VI music stations (Flash FM, Vice City FM, VCRR, V-Rock and the rest). These are the station playlists Spotify publishes, plus The Vault's from CircoLoco Records. They have the songs only, without DJs or ads, and Spotify adds to them as more of the game's music comes out.
 - **Spotify**: what you've played most recently, once you connect Spotify (see below). That covers playlists, albums and artists, newest first, then the rest of your library. It shows 30 by default; change that, or show everything, in Settings › Spotify. You can also add any playlist, album or artist link there, and those always show.
@@ -111,7 +111,7 @@ Notes:
 
 Everything is in the Settings window (⌘, from the menu-bar icon), and changes apply as you make them:
 
-- **General**: the hotkey, how long to rest on a tile before it plays, shuffle, and which tabs show in what order.
+- **General**: the hotkey, how long to rest on a tile before it plays, shuffle, and which sources show (drag them into the order you want).
 - **Keys**: the keys used while the strip is open.
 - **Spotify**: connecting, how many recently played items the Spotify tab shows, and extra playlist, album or artist links.
 - **Radio**: your stations, suggestions, and the station directory.

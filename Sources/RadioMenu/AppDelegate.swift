@@ -107,6 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             testTurnOff()
         } else if let i = args.firstIndex(of: "--settings-snapshot"), i + 1 < args.count {
             snapshotSettings(into: URL(fileURLWithPath: args[i + 1]))
+        } else if args.contains("--open-settings") { // test hook: just the Settings window, no updates
+            openSettings()
         } else if let i = args.firstIndex(of: "--tab-switch-frames"), i + 1 < args.count {
             recordTabSwitch(to: URL(fileURLWithPath: args[i + 1]))
         } else {
@@ -254,7 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if updates.isAvailable {
             menu.addItem(item("Check for Updates…", #selector(checkForUpdates)))
         }
-        let settingsItem = item("Settings…", #selector(openSettings))
+        let settingsItem = item("Settings…", #selector(openSettingsFromMenu))
         settingsItem.keyEquivalent = ","
         menu.addItem(settingsItem)
         menu.addItem(.separator())
@@ -272,6 +274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func checkForUpdates() { hide(); updates.checkNow() }
 
     // MARK: Settings
+
+    /// After the menu has closed: opened while it's still closing, macOS often won't let a menu-bar app come
+    /// forward, and the window lands behind whatever app you were in.
+    @objc private func openSettingsFromMenu() { DispatchQueue.main.async { self.openSettings() } }
 
     @objc private func openSettings() {
         hide()
@@ -293,10 +299,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             w.isReleasedWhenClosed = false
             w.center()
             w.setFrameAutosaveName("Radio Menu Settings")
+            w.collectionBehavior.insert(.moveToActiveSpace) // come to this desktop, not the one it was last on
             settingsWindow = w
         }
+        guard let w = settingsWindow else { return }
+        if w.isMiniaturized { w.deminiaturize(nil) }
         NSApp.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        w.makeKeyAndOrderFront(nil)
+        w.orderFrontRegardless() // in front even if macOS turns down the activation
     }
 
     // MARK: Spotify sign-in

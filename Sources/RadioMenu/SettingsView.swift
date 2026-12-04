@@ -94,7 +94,7 @@ private struct GeneralPane: View {
         self.updates = model.updates
     }
 
-    private static let allTabs: [(id: String, title: String)] = [
+    private static let allSources: [(id: String, title: String)] = [
         ("leonida", "Leonida Radio (GTA VI stations)"), ("spotify", "Spotify (your playlists)"),
         ("radio", "Radio (live stations)"), ("streams", "Streams (YouTube and Twitch)"),
     ]
@@ -128,29 +128,12 @@ private struct GeneralPane: View {
             }
 
             Section {
-                ForEach(tabOrder, id: \.self) { id in
-                    let on = model.config.sources.contains(id)
-                    HStack {
-                        Toggle(Self.allTabs.first { $0.id == id }?.title ?? id, isOn: Binding(
-                            get: { on },
-                            set: { enabled in
-                                if enabled { model.config.sources.append(id) }
-                                else if model.config.sources.count > 1 { model.config.sources.removeAll { $0 == id } }
-                            }))
-                        Spacer()
-                        if on {
-                            Button { move(id, by: -1) } label: { Image(systemName: "chevron.up") }
-                                .disabled(model.config.sources.first == id)
-                            Button { move(id, by: 1) } label: { Image(systemName: "chevron.down") }
-                                .disabled(model.config.sources.last == id)
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                }
+                SourceList(sources: $model.config.sources, all: Self.allSources)
             } header: {
-                Text("Tabs")
+                Text("Sources")
             } footer: {
-                Text("Swipe up and down (or ↑ ↓) on the strip to switch tabs.").footnote()
+                Text("Drag to change their order on the strip. Turned-off sources can be turned back on anytime. "
+                     + "Swipe up and down (or ↑ ↓) on the strip to switch between them.").footnote()
             }
 
             Section {
@@ -189,17 +172,97 @@ private struct GeneralPane: View {
         .formStyle(.grouped)
     }
 
-    /// Tabs that are on, in order, then the ones that are off.
-    private var tabOrder: [String] {
-        let on = model.config.sources.filter { id in Self.allTabs.contains { $0.id == id } }
-        return on + Self.allTabs.map(\.id).filter { !on.contains($0) }
+}
+
+/// The sources, with a switch each. Sources that are on come first, in their order on the strip, and can be
+/// dragged into a new order; the ones that are off sit below them.
+///
+/// Drawn by hand rather than with a Form's own onMove, which on macOS reorders the data without redrawing
+/// the rows, leaving each switch attached to the wrong source.
+private struct SourceList: View {
+    @Binding var sources: [String]
+    let all: [(id: String, title: String)]
+
+    @State private var dragging: String?
+    @State private var startIndex = 0
+    @State private var dragOffset: CGFloat = 0
+    private let rowHeight: CGFloat = 36
+
+    private var known: Set<String> { Set(all.map(\.id)) }
+    private var on: [String] { sources.filter { known.contains($0) } }
+    private var order: [String] { on + all.map(\.id).filter { !on.contains($0) } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(order.enumerated()), id: \.element) { index, id in
+                row(id)
+                    .frame(height: rowHeight)
+                    .overlay(alignment: .top) { if index > 0 && dragging != id { Divider() } }
+                    .background {
+                        if dragging == id {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color(nsColor: .controlBackgroundColor))
+                                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                                .padding(.horizontal, -6)
+                        }
+                    }
+                    .offset(y: dragging == id ? dragOffset : 0)
+                    .zIndex(dragging == id ? 1 : 0)
+            }
+        }
     }
 
-    private func move(_ id: String, by delta: Int) {
-        guard let i = model.config.sources.firstIndex(of: id) else { return }
-        let j = i + delta
-        guard model.config.sources.indices.contains(j) else { return }
-        model.config.sources.swapAt(i, j)
+    private func row(_ id: String) -> some View {
+        let isOn = on.contains(id)
+        return HStack(spacing: 10) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(isOn ? .secondary : .quaternary)
+                .frame(width: 18)
+            Text(all.first { $0.id == id }?.title ?? id)
+                .foregroundStyle(isOn ? .primary : .secondary)
+            Spacer()
+            Toggle("", isOn: Binding(
+                get: { on.contains(id) },
+                set: { enabled in
+                    if enabled { if !sources.contains(id) { sources.append(id) } }
+                    else if on.count > 1 { sources.removeAll { $0 == id } }
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(isOn && on.count == 1) // the strip always keeps at least one
+        }
+        .contentShape(Rectangle())
+        .help(isOn ? "Drag to change the order" : "")
+        .gesture(drag(id), including: isOn ? .all : .subviews)
+    }
+
+    /// Follows the pointer, and moves the source to whichever slot it's over as it goes.
+    private func drag(_ id: String) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .onChanged { g in
+                if dragging == nil {
+                    dragging = id
+                    startIndex = on.firstIndex(of: id) ?? 0
+                }
+                guard let current = on.firstIndex(of: id) else { return }
+                let steps = Int((g.translation.height / rowHeight).rounded())
+                let target = min(max(startIndex + steps, 0), on.count - 1)
+                if target != current {
+                    var reordered = on
+                    reordered.remove(at: current)
+                    reordered.insert(id, at: target)
+                    withAnimation(.snappy(duration: 0.2)) {
+                        sources = reordered + sources.filter { !known.contains($0) } // keep unknown ids from config.json
+                    }
+                }
+                dragOffset = g.translation.height - CGFloat(target - startIndex) * rowHeight
+            }
+            .onEnded { _ in
+                withAnimation(.snappy(duration: 0.2)) {
+                    dragOffset = 0
+                    dragging = nil
+                }
+            }
     }
 }
 
