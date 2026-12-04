@@ -8,14 +8,20 @@
     <key>CFBundleExecutable</key><string>RadioMenu</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.3.3</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <!-- Both the same: Sparkle compares CFBundleVersion to decide what's newer. -->
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
+    <key>CFBundleVersion</key><string>0.4.0</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <!-- Many radio stations still stream over plain http. This allows it for audio only. -->
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsArbitraryLoadsForMedia</key><true/></dict>
+    <!-- Updates (Sparkle): each release publishes appcast.xml, and its zip is signed with the key
+         whose public half is below. Sparkle installs only updates with a matching signature. -->
+    <key>SUFeedURL</key><string>https://github.com/connorvoelk/radio-menu/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>n7+85lfwg108ojhKwkv+Lfe6S1l4gqSOBZg6cd8fHsA=</string>
+    <key>SUEnableAutomaticChecks</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>Radio Menu controls Spotify to play your stations and playlists.</string>
 </dict>
 </plist>

@@ -1,7 +1,7 @@
 # Builds Radio Menu and publishes it as a GitHub release with a downloadable zip.
 #
 # To make a release, either:
-#   - push a version tag:  git tag v0.3 && git push origin v0.3
+#   - push a version tag:  git tag v0.4.0 && git push origin v0.4.0
 #   - or open the Actions tab, choose Release, then Run workflow, and enter the version.
 name: Release
 
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version number, like 0.3
+        description: Version number, like 0.4.0
         required: true
 
 permissions:
@@ -56,11 +56,28 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "build/Radio Menu.app" "Radio-Menu-$VERSION.zip"
           lipo -archs "build/Radio Menu.app/Contents/MacOS/RadioMenu"
 
+      # Signs the zip with the update key (kept in the SPARKLE_PRIVATE_KEY secret) and writes the feed
+      # installed copies check. They install only updates with this signature.
+      - name: Sign the update
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::The SPARKLE_PRIVATE_KEY secret isn't set, so installed copies couldn't update to this release"
+            exit 1
+          fi
+          SIGNATURE="$(echo "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file - -p "Radio-Menu-$VERSION.zip")"
+          # What's new: the release commit's message, without its title and sign-off lines.
+          git log -1 --format=%b "$GITHUB_SHA" | grep -v '^Co-Authored-By:' > whats-new.txt
+          python3 .github/appcast.py "$VERSION" "Radio-Menu-$VERSION.zip" "$SIGNATURE" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" whats-new.txt appcast.xml
+          swift .github/verify-update.swift Info.plist "Radio-Menu-$VERSION.zip" "$SIGNATURE"
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" "Radio-Menu-$VERSION.zip" \
+          gh release create "v$VERSION" "Radio-Menu-$VERSION.zip" appcast.xml \
             --target "$GITHUB_SHA" \
             --title "Radio Menu $VERSION" \
             --notes-file .github/release-notes.md \

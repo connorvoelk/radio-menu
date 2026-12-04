@@ -3,7 +3,7 @@
 #
 # Options, as environment variables:
 #   UNIVERSAL=1      build for both Apple silicon and Intel Macs (for sharing; takes about twice as long)
-#   VERSION=0.3      the version number the app shows
+#   VERSION=0.4.0    the version number (the app shows it, and updates compare it)
 #   SIGN_IDENTITY=-  sign ad hoc instead of with your certificate (see below)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -15,9 +15,13 @@ APP="build/Radio Menu.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/RadioMenu"
+# Sparkle, which updates the app, ships as a framework next to the binary.
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$(dirname "$BIN")/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 cp Info.plist "$APP/Contents/Info.plist"
 if [ -n "${VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+    plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 fi
 # The app icon is drawn in code; render it and pack it into an .icns.
 ICONSET="$(mktemp -d)/AppIcon.iconset"

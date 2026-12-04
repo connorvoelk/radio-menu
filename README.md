@@ -14,6 +14,12 @@ A menu-bar radio for your Mac, inspired by the in-car radio picker in GTA VI. A 
 
 It needs macOS 14 or later, on an Apple silicon or Intel Mac. Or build it yourself (below).
 
+### Updates
+
+Radio Menu checks GitHub for a new version once a day. When there is one, it shows what's new and installs it with one click, without the **Open Anyway** step. You can also choose **Check for Updates…** from the menu-bar icon, or turn automatic checks off in **Settings › General**.
+
+Versions before 0.4.0 can't update themselves: quit the old one and replace it in Applications with the latest download.
+
 ## Use
 
 - **Hold ⌥Tab** to drop the strip down. Swipe left and right with two fingers (or use ← → / A D / Q E) to browse. Let go to keep the station.
@@ -129,9 +135,11 @@ Requires Xcode / Swift 5.9+ and macOS 14+. With Xcode 26 or later the build also
 To publish a new version, push a version tag, or open the repository's **Actions** tab, choose **Release**, then **Run workflow**:
 
 ```bash
-git tag v0.3 && git push origin v0.3
+git tag v0.4.1 && git push origin v0.4.1
 ```
 
-GitHub builds the app for Apple silicon and Intel, signs it ad hoc, and attaches the zip to a new release with install steps. Builds you share yourself should be signed ad hoc too (`SIGN_IDENTITY=- ./build.sh`), not with your certificate: a certificate's name, usually your email address, can be read from the app.
+GitHub builds the app for Apple silicon and Intel, signs it ad hoc, and attaches the zip to a new release with install steps. Use a new, higher version number each time: installed copies compare it to decide whether to update. The release commit's message (after its title) becomes the "what's new" text installed copies show.
+
+The release also attaches `appcast.xml`, the feed installed copies check, and signs the zip with the project's update key ([Sparkle](https://sparkle-project.org)'s EdDSA key). Installed copies only install updates with that signature. The key's public half is `SUPublicEDKey` in `Info.plist`; the private half is in the maintainer's keychain and in the repository secret `SPARKLE_PRIVATE_KEY`, and the release fails without it. Don't lose it: copies already installed can only take updates signed with it. Builds you share yourself should be signed ad hoc too (`SIGN_IDENTITY=- ./build.sh`), not with your certificate: a certificate's name, usually your email address, can be read from the app.
 
 Not affiliated with Rockstar Games, Spotify, YouTube, Twitch, Spinitron, or any of the radio stations. Station logos are loaded from each station's own website or its Spinitron page.

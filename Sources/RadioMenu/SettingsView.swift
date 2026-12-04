@@ -11,6 +11,7 @@ final class SettingsModel: ObservableObject {
     private var requestedLogos = Set<String>()
     let library: SourceLibrary
     let player: Player
+    let updates: Updates
     /// Applies saved settings to the running app.
     var apply: (Config) -> Void = { _ in }
     var connectSpotify: () -> Void = {}
@@ -23,10 +24,11 @@ final class SettingsModel: ObservableObject {
     private var loading = false
     private var pending: DispatchWorkItem?
 
-    init(config: Config, library: SourceLibrary, player: Player) {
+    init(config: Config, library: SourceLibrary, player: Player, updates: Updates) {
         self.config = config
         self.library = library
         self.player = player
+        self.updates = updates
     }
 
     /// Takes settings changed elsewhere (the file, Connect Spotify) without saving them again.
@@ -84,10 +86,12 @@ struct SettingsView: View {
 private struct GeneralPane: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var player: Player
+    @ObservedObject var updates: Updates
 
     init(model: SettingsModel) {
         self.model = model
         self.player = model.player
+        self.updates = model.updates
     }
 
     private static let allTabs: [(id: String, title: String)] = [
@@ -147,6 +151,24 @@ private struct GeneralPane: View {
                 Text("Tabs")
             } footer: {
                 Text("Swipe up and down (or ↑ ↓) on the strip to switch tabs.").footnote()
+            }
+
+            Section {
+                LabeledContent("Version", value: Updates.version)
+                if updates.isAvailable {
+                    Toggle("Check for updates automatically", isOn: Binding(
+                        get: { updates.automaticallyChecks },
+                        set: { updates.automaticallyChecks = $0 }))
+                    Button("Check Now") { updates.checkNow() }
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text(updates.isAvailable
+                     ? "Radio Menu checks GitHub once a day. When there's a new version it shows what's new, "
+                       + "and installs it with one click."
+                     : "This copy can't update itself. Builds from build.sh or the Releases page can.")
+                    .footnote()
             }
 
             Section {

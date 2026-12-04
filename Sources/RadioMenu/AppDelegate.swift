@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let player = Player()
     let library = SourceLibrary()
     let model = StripModel()
+    let updates = Updates()
 
     private var config = Config()
     private var keys = KeyBindings(Config())
@@ -100,6 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let j = args.firstIndex(of: "--quit-after"), j + 1 < args.count, let s = Double(args[j + 1]) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + s) { NSApp.terminate(nil) }
             }
+        } else if args.contains("--update-test") {
+            updates.installForTest()
         } else if args.contains("--turn-off-test") {
             testTurnOff()
         } else if let i = args.firstIndex(of: "--settings-snapshot"), i + 1 < args.count {
@@ -107,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let i = args.firstIndex(of: "--tab-switch-frames"), i + 1 < args.count {
             recordTabSwitch(to: URL(fileURLWithPath: args[i + 1]))
         } else {
+            updates.start()
             // Say hello on launch so it's obvious the app is running.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.show(sticky: true) }
         }
@@ -245,6 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         off.isEnabled = player.current != nil
         menu.addItem(off)
         menu.addItem(.separator())
+        if let version = updates.waiting {
+            menu.addItem(item("Update to Radio Menu \(version)…", #selector(checkForUpdates)))
+        } else if updates.isAvailable {
+            menu.addItem(item("Check for Updates…", #selector(checkForUpdates)))
+        }
         let settingsItem = item("Settings…", #selector(openSettings))
         settingsItem.keyEquivalent = ","
         menu.addItem(settingsItem)
@@ -260,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openFromMenu() { DispatchQueue.main.async { self.show(sticky: true) } }
     @objc private func turnOffFromMenu() { player.turnOff() }
+    @objc private func checkForUpdates() { hide(); updates.checkNow() }
 
     // MARK: Settings
 
@@ -268,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let settings {
             settings.reload(config)
         } else {
-            let m = SettingsModel(config: config, library: library, player: player)
+            let m = SettingsModel(config: config, library: library, player: player, updates: updates)
             m.apply = { [weak self] c in self?.applyConfig(c) }
             m.connectSpotify = { [weak self] in self?.connectSpotify() }
             m.disconnectSpotify = { [weak self] in self?.disconnectSpotify() }
