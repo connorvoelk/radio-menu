@@ -112,9 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let i = args.firstIndex(of: "--tab-switch-frames"), i + 1 < args.count {
             recordTabSwitch(to: URL(fileURLWithPath: args[i + 1]))
         } else {
-            updates.start()
-            // Say hello on launch so it's obvious the app is running.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.show(sticky: true) }
+            updates.start() // the strip waits for the hotkey or the menu; it doesn't open by itself at launch
         }
     }
 

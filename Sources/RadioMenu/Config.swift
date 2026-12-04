@@ -4,7 +4,8 @@ import Carbon.HIToolbox
 /// User settings, kept in ~/Library/Application Support/Radio Menu/config.json.
 /// The Settings window edits them; the file can also be edited by hand.
 struct Config: Codable, Equatable {
-    var hotkey = "option+tab"
+    /// Held on their own (no other key), so it takes no shortcut away from other apps.
+    var hotkey = "ctrl+shift"
     var previousKeys = ["left", "a", "q"]
     var nextKeys = ["right", "d", "e"]
     var previousTabKeys = ["up"]
@@ -161,10 +162,10 @@ struct KeyBindings {
     }
 
     /// The hotkey: a key (with or without modifiers), or modifiers held on their own.
-    var hotKeyCode: Int? = kVK_Tab
-    var hotKeyModifiers = optionKey
-    var hotKeyFlags: NSEvent.ModifierFlags = [.option]
-    var hotKeyLabel = "⌥⇥"
+    var hotKeyCode: Int? = nil
+    var hotKeyModifiers = controlKey | shiftKey
+    var hotKeyFlags: NSEvent.ModifierFlags = [.control, .shift]
+    var hotKeyLabel = "⌃⇧"
     var previous: Keys
     var next: Keys
     var previousTab: Keys
@@ -181,7 +182,7 @@ struct KeyBindings {
         if let hk = Self.parseHotkey(config.hotkey) {
             (hotKeyCode, hotKeyModifiers, hotKeyFlags, hotKeyLabel) = hk
         } else {
-            log("couldn't read hotkey \"\(config.hotkey)\", using option+tab")
+            log("couldn't read hotkey \"\(config.hotkey)\", using ctrl+shift")
         }
         let d = Config()
         previous = Self.keys(config.previousKeys, "previousKeys", or: d.previousKeys)

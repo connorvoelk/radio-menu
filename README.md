@@ -9,7 +9,7 @@ A menu-bar radio for your Mac, inspired by the in-car radio picker in GTA VI. A 
 ## Install
 
 1. Download the latest **Radio-Menu-*.zip** from [Releases](https://github.com/connorvoelk/radio-menu/releases/latest), open it, and drag **Radio Menu** into Applications.
-2. Open it. macOS warns that Apple could not verify it, because Radio Menu isn't notarized (that needs Apple's paid developer program). Choose **Done**, then go to **System Settings › Privacy & Security** and choose **Open Anyway**. You only do this once.
+2. Open it. macOS warns that Apple could not verify it, because Radio Menu isn't notarized (that needs Apple's paid developer program). Choose **Done**, then go to **System Settings › Privacy & Security** and choose **Open Anyway**. You only do this once. Radio Menu then sits in the menu bar as a headphones icon: hold **⌃⇧** (Control and Shift together) to open the strip, or click the icon and choose **Open**.
 3. To play Spotify stations in the background, [connect Spotify](#connecting-spotify). It takes about two minutes and needs Spotify Premium. Radio stations and streams work without it.
 
 It needs macOS 14 or later, on an Apple silicon or Intel Mac. Or build it yourself (below).
@@ -22,15 +22,15 @@ Versions before 0.4.0 can't update themselves: quit the old one and replace it i
 
 ## Use
 
-- **Hold ⌥Tab** to drop the strip down. Swipe left and right with two fingers (or use ← → / A D / Q E) to browse. Let go to keep the station.
-- **Tap ⌥Tab** (or choose *Open* from the menu-bar icon) to keep the strip open. Esc or a click below the strip closes it.
+- **Hold ⌃⇧** (Control and Shift, on their own) to drop the strip down. Swipe left and right with two fingers (or use ← → / A D / Q E) to browse. Let go to keep the station.
+- **Tap ⌃⇧** (or choose *Open* from the menu-bar icon) to keep the strip open. Esc or a click below the strip closes it.
 - Resting on a tile for a moment starts it playing, so you can flip through stations.
 - **Swipe up or down** (or press ↑ ↓) to switch sources. The source's station starts playing too, after the same short pause.
 - **Return** turns the selected station on, or off if it's the one playing.
 - **S** turns shuffle on or off. With shuffle on, Spotify stations start on a random song.
 - While the radio is on, your keyboard's **play/pause** key pauses and resumes it, and **⏭ ⏮** change station.
 
-Every key can be changed in **Settings…** (⌘, from the menu-bar icon). The hotkey can be a key with modifiers (⌃⌥R), a function key on its own (F5), or two or more modifiers on their own (⌃⌘). Holding modifiers on their own needs no extra permission.
+Every key can be changed in **Settings…** (⌘, from the menu-bar icon). The hotkey can be a key with modifiers (⌃⌥R), a function key on its own (F5), or two or more modifiers on their own (⌃⌘). Holding modifiers on their own needs no extra permission, and takes no shortcut away from other apps. A key with modifiers does: with ⇧⇥ as the hotkey, for example, Shift-Tab stops working in every other app.
 
 ## Sources
 

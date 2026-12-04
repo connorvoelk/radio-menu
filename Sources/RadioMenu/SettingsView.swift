@@ -110,7 +110,8 @@ private struct GeneralPane: View {
             } footer: {
                 Text("Hold it to drop the strip down and let go to tune in, or tap it to keep the strip open. "
                      + "It can be a key with ⌃ ⌥ ⇧ ⌘ (like ⌃⌥R), a function key (like F5), or two or more "
-                     + "modifiers on their own (like ⌃⌘).")
+                     + "modifiers on their own (like ⌃⇧). A key with modifiers stops working in every other app, so "
+                     + "avoid ones they use, like ⇧⇥.")
                     .footnote()
             }
 
