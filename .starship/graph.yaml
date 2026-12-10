@@ -1,0 +1,19 @@
+name: default
+description: From Ready to Done for a change to Radio Menu.
+steps:
+  - id: build
+    name: Build
+    description: Make the change on a branch. Run ./build.sh; it must build without errors. For UI changes, render a --snapshot of the strip and look at it. Update the README if what the user sees or does changed.
+  - id: review
+    name: Review
+    description: >
+      Open a pull request saying what changed and how it was built and checked, with snapshots for UI changes.
+      It must end with a "How to test" checklist for the maintainer: how to build and open it, which settings or
+      connections it needs (such as reconnecting Spotify), and each thing to try by hand with what should happen,
+      including what must still work as before. CI doesn't run on pull requests.
+  - id: sign-off
+    name: Sign-off
+    description: The maintainer builds it on their Mac, works through the "How to test" checklist, and merges.
+  - id: done
+    name: Done
+    description: Merged to main. It reaches users with the next release.

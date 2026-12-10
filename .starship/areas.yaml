@@ -1,0 +1,47 @@
+areas:
+  - name: Strip
+    description: The strip itself, its tiles and source tabs, browsing and the keys while it's open, the overlay panel and the menu-bar icon.
+    paths:
+      - Sources/RadioMenu/StripView.swift
+      - Sources/RadioMenu/StripModel.swift
+      - Sources/RadioMenu/AppDelegate.swift
+      - Sources/RadioMenu/MenuBarIcon.swift
+      - Sources/RadioMenu/HotKey.swift
+  - name: Playback
+    description: Playing stations and keeping one thing playing at a time, media keys and Now Playing, and the YouTube/Twitch video window.
+    paths:
+      - Sources/RadioMenu/Player.swift
+      - Sources/RadioMenu/WebStreams.swift
+      - Sources/RadioMenu/Channel.swift
+  - name: Radio
+    description: Radio stations, their song and artist feeds (KEXP, Spinitron, stream metadata), suggestions and the Radio Browser directory.
+    paths:
+      - Sources/RadioMenu/LiveStations.swift
+  - name: Spotify
+    description: Connecting Spotify, Spotify Connect playback, the AppleScript fallback, recently played and Leonida Radio's playlists.
+    paths:
+      - Sources/RadioMenu/Spotify.swift
+      - Sources/RadioMenu/SpotifyAccount.swift
+      - Sources/RadioMenu/SourceLibrary.swift
+  - name: Settings
+    description: The Settings window and the saved config.json.
+    paths:
+      - Sources/RadioMenu/SettingsView.swift
+      - Sources/RadioMenu/Config.swift
+  - name: Build and release
+    description: Building the app bundle and icons, signing, the Release workflow, Sparkle updates and the appcast.
+    paths:
+      - build.sh
+      - Package.swift
+      - Package.resolved
+      - Info.plist
+      - Sources/RadioMenu/Updates.swift
+      - Sources/RadioMenu/main.swift
+      - .github/**
+  - name: Docs
+    description: The README (the user manual), its screenshot and icon, and the Project's docs.
+    paths:
+      - README.md
+      - docs/**
+      - AGENTS.md
+      - GLOSSARY.md
