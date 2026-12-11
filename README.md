@@ -18,7 +18,7 @@ It needs macOS 14 or later, on an Apple silicon or Intel Mac. Or build it yourse
 
 Radio Menu checks GitHub for a new version once a day. When there is one, it shows what's new and installs it with one click, without the **Open Anyway** step. You can also choose **Check for Updates…** from the menu-bar icon, or turn automatic checks off in **Settings › General**.
 
-Versions before 0.4.0 can't update themselves: quit the old one and replace it in Applications with the latest download.
+Note: Versions before 0.4.0 can't update themselves: quit the old one and replace it in Applications with the latest download.
 
 ## Use
 
