@@ -5,7 +5,7 @@
 | **Strip** | The row of tiles that drops down across the top of the screen over a dark blur. (`StripView`, `StripModel`) | menu, overlay, wheel, picker |
 | **Tile** | One station's square in the strip, with its art or logo and name. | card, button, item |
 | **Station** | Anything a tile plays: a Leonida Radio station, a Spotify playlist/album/artist, a radio station or a stream. The code calls it `Channel`. | channel (in user-facing text) |
-| **Source** | One group of stations, shown as a row of tabs above the strip: Leonida Radio, Spotify, Radio, Streams. Swipe up or down to switch. | tab, category, provider |
+| **Source** | One group of stations, shown as a row of tabs above the strip: Leonida Radio, Spotify, Radio, Streams. More will be added in the future. Swipe up or down to switch. | tab, category, provider |
 | **Leonida Radio** | The source with the 21 GTA VI stations, as Spotify playlists. (`GTAStations`) | GTA tab, game radio |
 | **Radio station** | A real station's live web stream, played by `Player`. | live station, internet radio, stream |
 | **Stream** | A YouTube or Twitch live stream, played in their own player in a small video window. (`WebStream`) | video, radio stream |
